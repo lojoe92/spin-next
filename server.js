@@ -98,6 +98,39 @@ app.put('/api/state', requireAuth, async (req, res) => {
   res.json({ ok: true, ratings: Object.keys(merged.ratings).length });
 });
 
+// ── Album covers (small copies of spun albums' artwork) ───────────────────
+
+const COVER_DIR = path.join(path.dirname(path.resolve(process.env.DB_PATH || path.join(__dirname, 'server-data', 'spin.db'))), 'covers');
+fs.mkdirSync(COVER_DIR, { recursive: true });
+
+app.post('/api/covers/:id', requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 5000) return res.status(400).json({ error: 'Bad album id' });
+  const file = path.join(COVER_DIR, id + '.jpg');
+  if (fs.existsSync(file)) return res.json({ ok: true, cached: true });
+
+  let url;
+  try { url = new URL(String((req.body || {}).url || '')); } catch { return res.status(400).json({ error: 'Bad url' }); }
+  // Only Apple's artwork CDN — never fetch arbitrary addresses on the server's behalf
+  if (url.protocol !== 'https:' || !/(^|\.)mzstatic\.com$/.test(url.hostname)) {
+    return res.status(400).json({ error: 'Only iTunes artwork is accepted' });
+  }
+  try {
+    const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
+    const type = r.headers.get('content-type') || '';
+    if (!r.ok || !/^image\/(jpeg|png|webp)/.test(type)) return res.status(502).json({ error: 'Not an image' });
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 300 * 1024) return res.status(502).json({ error: 'Image too large' });
+    fs.writeFileSync(file, buf);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(502).json({ error: 'Could not fetch artwork' });
+  }
+});
+
+// Served without login: album art isn't private. 404s (no SPA fallback) so the app can fall back to Apple.
+app.use('/covers', express.static(COVER_DIR, { maxAge: '30d', fallthrough: false }));
+
 // ── User management (admin) ───────────────────────────────────────────────
 
 app.get('/api/users', requireAuth, requireAdmin, async (req, res) => {

@@ -210,8 +210,10 @@
       ratings: S.ratings, skipped: S.skipped, history: S.history, prefs: S.prefs,
       now: S.now, nowSince: S.nowSince, draft: S.draft || null,
     };
-    const r = await apiFetch('/api/state', Object.assign({ method: 'PUT', body: JSON.stringify(payload) }, opts || {}));
-    if (!r || !r.ok) return 0;
+    let r;
+    try { r = await apiFetch('/api/state', Object.assign({ method: 'PUT', body: JSON.stringify(payload) }, opts || {})); }
+    catch (e) { throw new Error('You seem to be offline.'); }
+    if (!r || !r.ok) throw new Error('The server didn’t accept it (HTTP ' + (r ? r.status : '?') + ').');
     let up = 0;
     for (const id of Object.keys(S.ratings)) {
       if (S.ratings[id] && !S.ratings[id].s) { S.ratings[id].s = 1; up++; }
@@ -311,7 +313,96 @@
   }
 
   // ---------- rendering ----------
-  function discHtml(a, spin) { return '<div class="disc' + (spin ? ' spin' : '') + '" style="--hue:' + (HUES[a.genre] || 'var(--label)') + '" aria-hidden="true"></div>'; }
+  function discHtml(a, spin) {
+    return '<div class="disc-wrap"><div class="disc' + (spin ? ' spin' : '') + '" style="--hue:' + (HUES[a.genre] || 'var(--label)') + '" aria-hidden="true"></div>' +
+      coverHtml(a, 'big') + '</div>';
+  }
+
+  // ---------- album covers ----------
+  // Looked up on Apple's iTunes search and loaded straight from Apple. The link is remembered
+  // on this device. For albums you've spun (rated or now playing) the server keeps a small copy.
+  const COVER_KEY = 'spinnext.covers';
+  let coverMap = (() => { try { return JSON.parse(localStorage.getItem(COVER_KEY) || '{}'); } catch (e) { return {}; } })();
+  const saveCoverMap = () => { try { localStorage.setItem(COVER_KEY, JSON.stringify(coverMap)); } catch (e) {} };
+  const coverAt = (tpl, px) => tpl.replace('{s}', px + 'x' + px);
+  const isSpun = a => !!S.ratings[a.id] || S.now === a.id;
+  const localCoverOk = new Map();   // id -> true/false once we've tried /covers/<id>.jpg
+  function coverHtml(a, size) { return '<span class="cover ' + size + '" data-cover="' + a.id + '" aria-hidden="true"></span>'; }
+
+  function paintCover(id, src) {
+    document.querySelectorAll('[data-cover="' + id + '"]').forEach(el => {
+      const want = el.classList.contains('big') ? 600 : 200;
+      const url = src.includes('{s}') ? coverAt(src, want) : src;
+      if (el.dataset.src === url) return;
+      el.dataset.src = url;
+      const img = new Image();
+      img.onload = () => { el.style.backgroundImage = 'url("' + url + '")'; el.classList.add('has'); el.parentElement && el.parentElement.classList.add('has-cover'); };
+      img.src = url;
+    });
+  }
+
+  const lookupQueue = []; let lookupBusy = false;
+  function queueLookup(id) {
+    if (lookupQueue.includes(id)) return;
+    lookupQueue.push(id);
+    if (!lookupBusy) runLookups();
+  }
+  async function runLookups() {
+    lookupBusy = true;
+    while (lookupQueue.length) {
+      const id = lookupQueue.shift();
+      if (coverMap[id] !== undefined) { applyCover(id); continue; }
+      const a = byId.get(id); if (!a) continue;
+      try {
+        const res = await fetch('https://itunes.apple.com/search?entity=album&limit=8&term=' + encodeURIComponent(a.artist + ' ' + a.title));
+        const data = await res.json();
+        const ar = norm(a.artist), ti = norm(a.title);
+        const results = (data.results || []).filter(x => x.artworkUrl100);
+        const sameArtist = results.filter(x => { const n = norm(x.artistName || ''); return n.includes(ar) || ar.includes(n); });
+        const best = sameArtist.find(x => norm(x.collectionName || '').startsWith(ti)) ||
+                     sameArtist.find(x => norm(x.collectionName || '').includes(ti)) || sameArtist[0];
+        coverMap[id] = best ? best.artworkUrl100.replace(/\d+x\d+bb/, '{s}bb') : '';
+        saveCoverMap();
+        applyCover(id);
+      } catch (e) {
+        // Network hiccup or rate limit: leave it for next time
+      }
+      await new Promise(r => setTimeout(r, 3200));   // stay under Apple's ~20 lookups a minute
+    }
+    lookupBusy = false;
+  }
+
+  function storeOnServer(id) {
+    const tpl = coverMap[id];
+    if (!_onHostedWeb || !tpl || localCoverOk.get(id)) return;
+    localCoverOk.set(id, true);
+    apiFetch('/api/covers/' + id, { method: 'POST', body: JSON.stringify({ url: coverAt(tpl, 200) }) }).catch(() => localCoverOk.delete(id));
+  }
+
+  function applyCover(id) {
+    const a = byId.get(id); if (!a) return;
+    if (coverMap[id]) { paintCover(id, coverMap[id]); if (isSpun(a)) storeOnServer(id); }
+  }
+
+  function hydrateCovers() {
+    document.querySelectorAll('[data-cover]:not([data-seen])').forEach(el => {
+      el.dataset.seen = '1';
+      const id = Number(el.dataset.cover), a = byId.get(id); if (!a) return;
+      if (_onHostedWeb && isSpun(a) && localCoverOk.get(id) !== false) {
+        // Try the server's stored copy first, fall back to Apple
+        const local = '/covers/' + id + '.jpg';
+        const img = new Image();
+        img.onload = () => { localCoverOk.set(id, true); paintCover(id, local); };
+        img.onerror = () => { localCoverOk.set(id, false); coverMap[id] !== undefined ? applyCover(id) : queueLookup(id); };
+        img.src = local;
+        return;
+      }
+      if (coverMap[id] !== undefined) applyCover(id); else queueLookup(id);
+    });
+  }
+  // Fill covers whenever the app redraws any part of the page
+  new MutationObserver(() => { clearTimeout(hydrateCovers.t); hydrateCovers.t = setTimeout(hydrateCovers, 30); })
+    .observe(document.body, { childList: true, subtree: true });
   function flagHtml(a) { return a.edition === 1 ? '<span class="flag added">New in 2026</span>' : a.edition === -1 ? '<span class="flag removed">Dropped in 2026</span>' : ''; }
   function recordTop(a, spin) {
     return '<div class="record-top">' + discHtml(a, spin) + '<div class="record-meta">' +
@@ -465,7 +556,12 @@
     const a = byId.get(justSaved.id), r = S.ratings[a.id];
     $('ask').hidden = true; el.hidden = false;
     let sync = '';
-    if (justSaved.sync === 'none') sync = '<div class="status warn">Saved in the app only. Add your sheet link in Settings to record it in the spreadsheet. <button class="linkbtn" id="goSettings">Open Settings</button></div>';
+    if (_onHostedWeb) {
+      sync = justSaved.sync === 'done' ? '<div class="status ok">Saved to your account.</div>'
+        : justSaved.sync === 'sending' ? '<div class="status">Saving to your account…</div>'
+        : '<div class="status warn">Saved on this device, but it hasn’t reached the server yet: ' + esc(justSaved.msg) + ' It will be sent automatically when you’re back online.</div>';
+    }
+    else if (justSaved.sync === 'none') sync = '<div class="status warn">Saved in the app only. Add your sheet link in Settings to record it in the spreadsheet. <button class="linkbtn" id="goSettings">Open Settings</button></div>';
     else if (justSaved.sync === 'link') sync = r.s
       ? '<div class="status ok">Sent to your sheet. The tab that opened confirms the row it was written to.</div>'
       : '<a class="btn primary big" href="' + esc(rateUrl(a, r, true)) + '" target="_blank" rel="noopener" data-sync="' + a.id + '">Write to sheet ↗</a><p class="note" style="margin:0">Opens a tab that records ' + fmtR(r.r) + '/5 and today’s date in your spreadsheet.</p>';
@@ -514,8 +610,8 @@
     else acts.push('<button class="linkbtn" data-listen="' + a.id + '">Re-rate</button>');
     acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>');
     if (r && !r.s && configured() && inArtifact) acts.push('<a href="' + esc(rateUrl(a, r, true)) + '" target="_blank" rel="noopener" data-sync="' + a.id + '">Write to sheet ↗</a>');
-    return '<div class="item"><div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + '</div>' +
-      '<div class="r">' + (r ? fmtR(r.r) + '<span class="muted">/5</span>' + (r.s ? '' : '<div class="eyebrow" style="color:var(--warn)">not in sheet</div>') : '<span class="muted">—</span>') + '</div>' +
+    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + '</div>' +
+      '<div class="r">' + (r ? fmtR(r.r) + '<span class="muted">/5</span>' + (r.s ? '' : '<div class="eyebrow" style="color:var(--warn)">' + (_onHostedWeb ? 'not saved yet' : 'not in sheet') + '</div>') : '<span class="muted">—</span>') + '</div>' +
       '<div class="acts">' + acts.join('') + '</div></div>';
   }
   function renderLog() {
@@ -525,7 +621,9 @@
     if (q) rows = A.filter(a => norm(a.artist + a.title).includes(q)).slice(0, 60);
     else rows = A.filter(isRated).sort((x, y) => String(ratingOf(y).d || '').localeCompare(String(ratingOf(x).d || '')) || y.id - x.id);
     const p = pending();
-    $('pendingBox').innerHTML = p.length && configured()
+    $('pendingBox').innerHTML = p.length && _onHostedWeb
+      ? '<div class="status warn">' + p.length + ' rating' + (p.length === 1 ? ' is' : 's are') + ' only on this device so far. ' + (p.length === 1 ? 'It' : 'They') + ' will be sent automatically when you’re online.</div>'
+      : p.length && configured()
       ? '<div class="status warn">' + p.length + ' rating' + (p.length === 1 ? ' is' : 's are') + ' not in your sheet yet. ' + (inArtifact ? 'Use “Write to sheet” on each one below.' : 'Go to Settings › Sync now.') + '</div>' : '';
     if (q) {
       $('list').innerHTML = rows.length ? rows.map(a => itemHtml(a)).join('') : '<p class="muted">No album matches “' + esc($('search').value) + '”.</p>';
@@ -723,7 +821,13 @@
           <div class="field"><label>New password (min 8 chars)</label><input type="password" id="pwNew" autocomplete="new-password"></div>
           <div class="actions" style="display:flex;gap:10px"><button type="button" id="pwSave" class="btn">Save</button><button type="button" id="pwCancel" class="btn">Cancel</button></div>
         </div>
+        <div id="settingsStatus"></div>
       `;
+      // Replace the Google Sheet intro and set-up steps with account wording
+      const view = $('view-settings');
+      const h2 = view && view.querySelector('h2'); if (h2) h2.textContent = 'Your account';
+      const intro = h2 && h2.nextElementSibling; if (intro) intro.remove();
+      if (view) view.querySelectorAll('h3, ol.steps').forEach(el => el.remove());
       $('btnSignOut').onclick = async () => {
         // Save anything not yet on the server before clearing this device's copy
         clearTimeout(apiSyncTimer); apiSyncTimer = null;
@@ -760,6 +864,8 @@
       _syncUpApi({ keepalive: true }).catch(() => {});
     };
     window.addEventListener('pagehide', flushNow);
+    // Retry anything that couldn't be sent while offline
+    window.addEventListener('online', () => { syncAll().then(render).catch(() => {}); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNow(); });
   }
 

@@ -176,3 +176,16 @@ code { font: 13px var(--mono); background: var(--sleeve); border: 1px solid var(
 .facts-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
 .tabs button { white-space: nowrap; }
+
+/* album covers */
+.disc-wrap { position: relative; width: 112px; aspect-ratio: 1; }
+.disc-wrap .disc { transition: transform .4s ease; }
+.cover { display: block; background: var(--paper) center / cover no-repeat; border-radius: 6px; }
+.cover.big { position: absolute; inset: 0; opacity: 0; transition: opacity .3s ease; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.cover.big.has { opacity: 1; }
+.disc-wrap.has-cover .disc { transform: translateX(22%) scale(.94); }
+.cover.thumb { width: 44px; height: 44px; grid-row: span 2; align-self: start; border: 1px solid var(--line); }
+.cover.thumb:not(.has) { background-image: radial-gradient(circle, var(--line) 0 18%, transparent 19%); }
+.item { grid-template-columns: 44px 1fr auto; }
+.item .acts { grid-column: 2 / -1; }
+@media (max-width: 420px) { .disc-wrap { width: 84px; } }
