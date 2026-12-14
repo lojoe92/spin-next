@@ -31,7 +31,7 @@
     a.style = t[0]; a.inst = t[1]; a.region = t[2]; a.mood = t[3]; a.desc = t[4];
   });
   const byId = new Map(A.map(a => [a.id, a]));
-  const CURRENT = A.filter(a => a.edition !== -1).length;
+  const CURRENT = A.length;   // every album, including the 13 dropped from the 2026 list
 
   const MOODS = [
     { k: 'mellow', label: 'Mellow & reflective', sub: 'folk, jazz, country, blues', g: ['Folk', 'Jazz', 'Country', 'Blues', 'Soul'] },
@@ -43,7 +43,6 @@
     { k: 'any', label: 'Surprise me', sub: 'anything goes' }
   ];
   const ERAS = [['any', 'Any era']].concat([1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020].map(d => [String(d), "'" + String(d).slice(2) + 's']));
-  const TIMES = [['short', 'Under 40 min'], ['mid', '40–60 min'], ['long', 'Over an hour'], ['any', 'Any length']];
   const FAR_GENRES = ['African', 'Afrobeat', 'Cuban', 'Indian', 'Reggae', 'Ska'];
   const HUES = { Rock: '#d9483b', Pop: '#e889b5', 'Hip Hop': '#e0a526', Punk: '#9bd13b', Folk: '#b98a52', Electronic: '#36b5c9', Jazz: '#3e6fd8',
     Country: '#c9733a', Soul: '#a05bd1', Metal: '#8a8f99', RnB: '#d4567a', Dance: '#21b892', Funk: '#f07f2d', Blues: '#2d5fa8',
@@ -61,7 +60,7 @@
   const ENV = native ? 'android' : inArtifact ? 'artifact' : 'web';
 
   // ---------- state + storage ----------
-  let S = { now: null, nowSince: null, ratings: {}, skipped: [], history: [], settings: { url: '', token: '' }, prefs: { mood: 'any', era: 'any', time: 'any', incRemoved: false } };
+  let S = { now: null, nowSince: null, ratings: {}, skipped: [], history: [], settings: { url: '', token: '' }, prefs: { mood: 'any', era: 'any' } };
   const LS_KEY = 'spinnext.v1';
   let dbRef = null, saveTimer = null;
 
@@ -74,7 +73,7 @@
     S = Object.assign(S, saved);
     S.ratings = saved.ratings || {}; S.skipped = saved.skipped || []; S.history = saved.history || [];
     S.settings = Object.assign({ url: '', token: '' }, saved.settings || {});
-    S.prefs = Object.assign({ mood: 'any', era: 'any', time: 'any', incRemoved: false }, saved.prefs || {});
+    S.prefs = Object.assign({ mood: 'any', era: 'any' }, saved.prefs || {});
   }
   function unwrap(snap) {
     if (!snap) return null;
@@ -271,15 +270,9 @@
     const skipped = new Set(S.skipped);
     return A.filter(a => {
       if (isRated(a) || skipped.has(a.id) || a.id === S.now) return false;
-      if (a.edition === -1 && !p.incRemoved) return false;
       if (mood.g && !mood.g.includes(a.genre)) return false;
       if (mood.far && a.english && !FAR_GENRES.includes(a.genre)) return false;
       if (p.era !== 'any' && Math.floor(a.year / 10) * 10 !== Number(p.era)) return false;
-      if (p.time !== 'any' && a.mins != null) {
-        if (p.time === 'short' && a.mins >= 40) return false;
-        if (p.time === 'mid' && (a.mins < 40 || a.mins > 60)) return false;
-        if (p.time === 'long' && a.mins <= 60) return false;
-      }
       return true;
     });
   }
@@ -437,15 +430,13 @@
   function renderAsk() {
     chipGroup($('q-mood'), MOODS.map(m => [m.k, m.label, m.sub]), 'mood');
     chipGroup($('q-era'), ERAS, 'era');
-    chipGroup($('q-time'), TIMES, 'time');
-    $('incRemoved').checked = !!S.prefs.incRemoved;
   }
 
   function renderPick(poolSize) {
     const el = $('pick');
     $('ask').hidden = true; el.hidden = false;
     if (!current) {
-      el.innerHTML = '<div class="record"><h3 style="font-size:22px">Nothing left in that corner</h3><p class="muted" style="margin:0">You have rated or skipped every album that matches. Loosen the era or length and try again.</p><button class="btn" id="backAsk">Change answers</button></div>';
+      el.innerHTML = '<div class="record"><h3 style="font-size:22px">Nothing left in that corner</h3><p class="muted" style="margin:0">You have rated or skipped every album that matches. Pick a different mood or era and try again.</p><button class="btn" id="backAsk">Change answers</button></div>';
       $('backAsk').onclick = showAsk; return;
     }
     const a = current;
@@ -673,7 +664,7 @@
   function renderInsights() {
     const el = $('insights');
     const rated = A.filter(isRated).map(a => ({ a, r: ratingOf(a) }));
-    const current = A.filter(a => a.edition !== -1);
+    const current = A;
     const ratedCurrent = current.filter(isRated).length;
     if (!rated.length) {
       el.innerHTML = '<div class="record"><h3 style="font-size:22px">No stats yet</h3><p class="muted" style="margin:0">Rate your first album and this page fills in: your average, rating spread, decades, genres and artists.</p></div>';
@@ -794,8 +785,7 @@
   }
   document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) show(b.dataset.view); });
 
-  $('goPick').onclick = () => { S.prefs.incRemoved = $('incRemoved').checked; persist(); seen = new Set(); pick(); };
-  $('incRemoved').onchange = () => { S.prefs.incRemoved = $('incRemoved').checked; persist(); };
+  $('goPick').onclick = () => { seen = new Set(); pick(); };
 
   // Android: open outside links in the Spotify app / browser
   if (native) document.addEventListener('click', e => {
