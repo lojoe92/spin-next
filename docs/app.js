@@ -185,8 +185,15 @@
     if (Array.isArray(server.skipped)) {
       S.skipped = Array.from(new Set([...(S.skipped || []), ...server.skipped]));
     }
-    if (Array.isArray(server.history) && (!S.history || !S.history.length)) {
-      S.history = server.history;
+    if (Array.isArray(server.history)) {
+      // Same merge as the server: one entry per album, keeping the latest date
+      const hist = new Map();
+      for (const h of [...(S.history || []), ...server.history]) {
+        if (!h || h.id == null) continue;
+        const prev = hist.get(h.id);
+        if (!prev || String(h.d || '') > String(prev.d || '')) hist.set(h.id, h);
+      }
+      S.history = [...hist.values()].sort((a, b) => String(b.d || '').localeCompare(String(a.d || ''))).slice(0, 60);
     }
     if (server.prefs && typeof server.prefs === 'object') {
       S.prefs = Object.assign({}, server.prefs, S.prefs || {});
