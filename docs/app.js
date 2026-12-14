@@ -121,7 +121,8 @@
   function ratingOf(a) {
     const r = S.ratings[a.id];
     if (r) return r;
-    if (a.baseRating != null) return { r: a.baseRating, d: a.baseDate, s: 1 };
+    // Ratings baked into albums.js belong to the original sheet owner, not to every account.
+    if (!_onHostedWeb && a.baseRating != null) return { r: a.baseRating, d: a.baseDate, s: 1 };
     return null;
   }
   const isRated = a => !!ratingOf(a);

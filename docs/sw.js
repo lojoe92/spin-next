@@ -1,7 +1,7 @@
 // Service worker: lets Spin Next open offline and install as an app.
 // Network first for our own files (so updates show up straight away), cache as the fallback.
 // Requests to other sites (Google Fonts, the Apps Script web app) are left alone.
-const CACHE = 'spin-next-v1';
+const CACHE = 'spin-next-v2';
 const SHELL = [
   './',
   'index.html',
@@ -28,7 +28,10 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Never cache API responses: they hold one account's data and must not leak to another.
+  if (url.pathname.startsWith('/api/')) return;
   event.respondWith(
     fetch(req)
       .then(res => {
