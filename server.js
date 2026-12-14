@@ -111,6 +111,37 @@ app.get('/api/feed', requireAuth, async (req, res) => {
   res.json(items.slice(0, limit));
 });
 
+// Everyone on Spin Next, with a short summary for the People list
+app.get('/api/people', requireAuth, async (req, res) => {
+  const db = await db_module.getDb();
+  const people = db_module.getAllUserStates(db).map(u => {
+    const rs = Object.values(u.state.ratings || {}).filter(r => r && r.r != null);
+    const last = rs.map(sortKey).sort().pop() || '';
+    return {
+      username: u.username,
+      rated: rs.length,
+      avg: rs.length ? rs.reduce((t, r) => t + r.r, 0) / rs.length : null,
+      last,
+    };
+  }).filter(p => p.rated > 0 || p.username === req.user.username)
+    .sort((a, b) => b.last.localeCompare(a.last) || b.rated - a.rated);
+  res.json(people);
+});
+
+// Other users' ratings keyed by album id, so album cards can show "Lorenz 3★ · Philipp 4★"
+app.get('/api/others', requireAuth, async (req, res) => {
+  const db = await db_module.getDb();
+  const byAlbum = {};
+  for (const u of db_module.getAllUserStates(db)) {
+    if (u.username === req.user.username) continue;
+    for (const [id, r] of Object.entries(u.state.ratings || {})) {
+      if (!r || r.r == null) continue;
+      (byAlbum[id] = byAlbum[id] || []).push({ user: u.username, ...publicRating(id, r, u.shareNotes), shared: u.shareNotes });
+    }
+  }
+  res.json(byAlbum);
+});
+
 app.get('/api/profile/:username', requireAuth, async (req, res) => {
   const db = await db_module.getDb();
   const u = db_module.getAllUserStates(db).find(x => x.username === req.params.username);

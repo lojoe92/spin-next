@@ -202,3 +202,34 @@ code { font: 13px var(--mono); background: var(--sleeve); border: 1px solid var(
 /* feed */
 .item .who { display: block; font-size: 13px; color: var(--muted); margin-bottom: 1px; }
 .userlink { font-weight: 600; color: var(--accent); }
+
+/* logo link */
+.brand h1 a { color: inherit; text-decoration: none; }
+.brand h1 a:hover span, .brand h1 a:focus-visible span { text-decoration: underline; }
+
+/* stars */
+.stars { display: block; color: var(--label); letter-spacing: 1px; font-size: 14px; margin-top: 2px; }
+.stars .off { color: var(--line); }
+.item .t em.muted { color: var(--muted); opacity: 1; font-style: italic; }
+
+/* people */
+.people { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.person { display: grid; grid-template-columns: 36px 1fr; grid-template-rows: auto auto auto; column-gap: 10px; text-align: left; background: var(--sleeve); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; color: var(--ink); font: inherit; }
+.person:hover { border-color: var(--accent); }
+.person .avatar { grid-row: span 3; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font: 700 16px var(--display); }
+.person .pname { font-weight: 600; }
+.person .pmeta { font-size: 12px; color: var(--muted); }
+
+/* other people's ratings on album cards */
+.others { margin-top: 4px; font-size: 13px; }
+.others summary { cursor: pointer; color: var(--muted); list-style: none; }
+.others summary::-webkit-details-marker { display: none; }
+.others summary::before { content: "Others: "; }
+.others summary b { color: var(--ink); font-weight: 600; }
+.others details[open] summary { margin-bottom: 6px; }
+.others .other { display: grid; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); }
+.others .other .stars { display: inline; }
+.others .other em { font-style: normal; font-size: 13px; }
+/* inside list rows, beat ".item .t span" so stars stay gold and on one line */
+.item .t .stars { display: block; color: var(--label); font-size: 14px; }
+.item .t .stars .off { display: inline; color: var(--line); font-size: inherit; }

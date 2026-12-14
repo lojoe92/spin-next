@@ -402,7 +402,7 @@
       '<span class="eyebrow mono">' + cat(a.id) + ' · ' + esc(a.genre) + '</span>' +
       '<h3>' + esc(a.title) + '</h3><div class="artist">' + esc(a.artist) + '</div>' +
       '<div class="facts"><span>' + a.year + '</span><span>' + fmtMins(a.mins) + '</span>' + (a.songs ? '<span>' + a.songs + ' tracks</span>' : '') + '</div>' +
-      (flagHtml(a) ? '<div>' + flagHtml(a) + '</div>' : '') + '</div></div>';
+      (flagHtml(a) ? '<div>' + flagHtml(a) + '</div>' : '') + othersHtml(a) + '</div></div>';
   }
   function traitsHtml(a) {
     if (!a.desc && !a.style.length) return '';
@@ -610,7 +610,7 @@
     else acts.push('<button class="linkbtn" data-listen="' + a.id + '">Re-rate</button>');
     acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>');
     if (r && !r.s && configured() && inArtifact) acts.push('<a href="' + esc(rateUrl(a, r, true)) + '" target="_blank" rel="noopener" data-sync="' + a.id + '">Write to sheet ↗</a>');
-    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + '</div>' +
+    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + othersHtml(a) + '</div>' +
       '<div class="r">' + (r ? fmtR(r.r) + '<span class="muted">/5</span>' + (r.s ? '' : '<div class="eyebrow" style="color:var(--warn)">' + (_onHostedWeb ? 'not saved yet' : 'not in sheet') + '</div>') : '<span class="muted">—</span>') + '</div>' +
       '<div class="acts">' + acts.join('') + '</div></div>';
   }
@@ -785,7 +785,7 @@
     if (view === 'settings') renderSettings();
   }
 
-  // ---------- feed + profiles (hosted only) ----------
+  // ---------- feed, people + profiles (hosted only) ----------
   const me = () => localStorage.getItem('sn_username') || '';
   function ago(x) {
     if (!x.at) return x.d || '';
@@ -796,76 +796,167 @@
     if (s < 7 * 86400) return Math.floor(s / 86400) + ' d ago';
     return x.at.slice(0, 10);
   }
+  // ★★★½☆ — whole and half stars out of 5
+  function starsHtml(r) {
+    const full = Math.floor(r), half = r % 1 >= 0.5 ? 1 : 0;
+    return '<span class="stars" aria-label="' + fmtR(r) + ' out of 5">' + '★'.repeat(full) + (half ? '½' : '') +
+      '<span class="off">' + '☆'.repeat(5 - full - half) + '</span></span>';
+  }
   function userLink(name) {
     return '<button type="button" class="linkbtn userlink" data-user="' + esc(name) + '">' + esc(name === me() ? 'You' : name) + '</button>';
   }
-  function feedItemHtml(x, showUser) {
+  // Notes/standouts, or say plainly that there are none (or that they're private)
+  function notesBlock(x, shared) {
+    if (shared === false) return '<em class="muted">Notes private</em>';
+    const parts = (x.t ? '<em>Standouts: ' + esc(x.t) + '</em>' : '') + (x.n ? '<em>' + esc(x.n) + '</em>' : '');
+    return parts || '<em class="muted">No notes</em>';
+  }
+  function feedItemHtml(x, opts) {
     const a = byId.get(x.id); if (!a) return '';
-    const mine = S.ratings[a.id];
+    const showUser = opts.showUser, mine = S.ratings[a.id];
     const acts = [];
-    if (showUser && x.user !== me()) {
+    if (x.user !== me() && opts.owner !== me()) {
       acts.push(mine ? '<span class="muted">You: ' + fmtR(mine.r) + '/5</span>'
                      : '<button class="linkbtn" data-listen="' + a.id + '">Listen to this</button>');
     }
     acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>');
-    const extra = (x.t ? '<em>Standouts: ' + esc(x.t) + '</em>' : '') + (x.n ? '<em>' + esc(x.n) + '</em>' : '');
     return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t">' +
       (showUser ? '<span class="who">' + userLink(x.user) + ' rated</span>' : '') +
-      '<b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + ' · ' + esc(ago(x)) + '</span>' + extra + '</div>' +
+      '<b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + ' · ' + esc(ago(x)) + '</span>' +
+      starsHtml(x.r) + notesBlock(x, opts.shared) + '</div>' +
       '<div class="r">' + fmtR(x.r) + '<span class="muted">/5</span></div>' +
       '<div class="acts">' + acts.join('') + '</div></div>';
   }
+
+  function personCard(p) {
+    const initial = esc((p.username || '?').slice(0, 1).toUpperCase());
+    const last = p.last ? ago({ at: p.last.endsWith('T00:00:00.000Z') ? '' : p.last, d: p.last.slice(0, 10) }) : 'nothing yet';
+    return '<button type="button" class="person" data-user="' + esc(p.username) + '"><span class="avatar">' + initial + '</span>' +
+      '<span class="pname">' + esc(p.username === me() ? 'You' : p.username) + '</span>' +
+      '<span class="pmeta">' + p.rated + ' rated' + (p.avg != null ? ' · avg ' + p.avg.toFixed(1) : '') + '</span>' +
+      '<span class="pmeta">last: ' + esc(last) + '</span></button>';
+  }
+
   async function renderFeed() {
     const el = $('feed');
     el.innerHTML = '<p class="muted">Loading…</p>';
-    const r = await apiFetch('/api/feed?limit=80');
-    if (!r || !r.ok) { el.innerHTML = '<div class="status warn">Couldn’t load the feed. Check your connection and try again.</div>'; return; }
-    const items = await r.json();
-    el.innerHTML = '<h2 style="font-size:22px;margin-bottom:4px">What everyone’s rating</h2>' +
-      '<p class="muted" style="margin:0 0 6px">Newest first. Tap a name to see their stats.</p>' +
-      (items.length ? '<div class="list">' + items.map(x => feedItemHtml(x, true)).join('') + '</div>'
+    const [fr, pr] = await Promise.all([apiFetch('/api/feed?limit=80'), apiFetch('/api/people')]);
+    if (!fr || !fr.ok || !pr || !pr.ok) { el.innerHTML = '<div class="status warn">Couldn’t load the feed. Check your connection and try again.</div>'; return; }
+    const [items, people] = await Promise.all([fr.json(), pr.json()]);
+    loadOthers();
+    el.innerHTML = '<h2 style="font-size:22px;margin-bottom:8px">People</h2>' +
+      '<div class="people">' + people.map(personCard).join('') + '</div>' +
+      '<h2 style="font-size:22px;margin:22px 0 4px">What everyone’s rating</h2>' +
+      '<p class="muted" style="margin:0 0 6px">Newest first. Tap a name to see everything they’ve rated.</p>' +
+      (items.length ? '<div class="list">' + items.map(x => feedItemHtml(x, { showUser: true, shared: 'n' in x ? true : false })).join('') + '</div>'
                     : '<p class="muted">No ratings yet.</p>');
   }
+
+  // Profile: summary tiles + every rating, sortable and filterable by decade
+  let profile = null, profSort = 'new', profDecade = null;
   async function renderProfile(name) {
     const el = $('feed');
     el.innerHTML = '<p class="muted">Loading…</p>';
     const r = await apiFetch('/api/profile/' + encodeURIComponent(name));
     if (!r || !r.ok) { el.innerHTML = '<div class="status warn">Couldn’t load ' + esc(name) + '’s profile.</div>'; return; }
-    const p = await r.json();
+    profile = await r.json(); profSort = 'new'; profDecade = null;
+    drawProfile();
+  }
+  function drawProfile() {
+    const el = $('feed'), p = profile;
     const rows = p.ratings.map(x => ({ x, a: byId.get(x.id) })).filter(y => y.a);
-    const back = '<button class="linkbtn" data-back="1" style="justify-self:start">← Back to the feed</button>';
-    if (!rows.length) { el.innerHTML = back + '<h2 style="font-size:22px">' + esc(p.username) + '</h2><p class="muted">No ratings yet.</p>'; return; }
+    const who = p.username === me() ? 'You' : p.username;
+    const back = '<button class="linkbtn" data-back="1" style="justify-self:start">← Back to people and the feed</button>';
+    if (!rows.length) { el.innerHTML = '<div style="display:grid;gap:12px">' + back + '<h2 style="font-size:26px">' + esc(who) + '</h2><p class="muted">No ratings yet.</p></div>'; return; }
     const avg = rows.reduce((t, y) => t + y.x.r, 0) / rows.length;
-    const top = (key) => {
+    const top = key => {
       const m = {};
       rows.forEach(y => { const k = key(y.a); (m[k] = m[k] || []).push(y.x.r); });
       return Object.entries(m).map(([k, v]) => ({ k, n: v.length, avg: v.reduce((s, z) => s + z, 0) / v.length }))
         .sort((p1, p2) => p2.n - p1.n || p2.avg - p1.avg)[0];
     };
-    const g = top(a => a.genre), d = top(a => "'" + String(Math.floor(a.year / 10) * 10).slice(2) + 's');
-    const byScore = rows.slice().sort((p1, p2) => p2.x.r - p1.x.r || String(p2.x.d).localeCompare(String(p1.x.d)));
-    const line = y => albumLine({ a: y.a, r: { r: y.x.r } });   // same rows as the Stats tab
+    const plural = n => n + (n === 1 ? ' album' : ' albums');
+    const g = top(a => a.genre), d = top(a => "'" + String(decadeOf(a)).slice(2) + 's');
+
+    const decs = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
+    const chip = (dv, label, n) => '<button type="button" class="dchip' + ((dv === '' ? profDecade == null : profDecade === dv) ? ' on' : '') + (n ? '' : ' empty') + '" data-pdec="' + dv + '">' + label + ' <b>' + n + '</b></button>';
+    const chips = chip('', 'All', rows.length) + decs.map(dv => chip(dv, '\'' + String(dv).slice(2) + 's', rows.filter(y => decadeOf(y.a) === dv).length)).join('');
+    const sorters = { new: (p1, p2) => String(sortKey(p2.x)).localeCompare(String(sortKey(p1.x))) || String(p2.x.d).localeCompare(String(p1.x.d)),
+                      high: (p1, p2) => p2.x.r - p1.x.r || String(sortKey(p2.x)).localeCompare(String(sortKey(p1.x))),
+                      low: (p1, p2) => p1.x.r - p2.x.r || String(sortKey(p2.x)).localeCompare(String(sortKey(p1.x))) };
+    const list = rows.filter(y => profDecade == null || decadeOf(y.a) === profDecade).sort(sorters[profSort]);
+    const sortBtn = (k, label) => '<button type="button" class="dchip' + (profSort === k ? ' on' : '') + '" data-psort="' + k + '">' + label + '</button>';
+
     el.innerHTML = '<div style="display:grid;gap:16px">' + back +
-      '<h2 style="font-size:26px">' + esc(p.username === me() ? 'You' : p.username) + '</h2>' +
+      '<h2 style="font-size:26px">' + esc(who) + '</h2>' +
       '<div class="tiles">' +
         '<div class="tile"><b>' + rows.length + '</b><span>of ' + A.length.toLocaleString() + ' rated · ' + (rows.length / A.length * 100).toFixed(1) + '%</span></div>' +
         '<div class="tile"><b>' + avg.toFixed(2) + '</b><span>average rating out of 5</span></div>' +
-        '<div class="tile"><b style="font-size:22px">' + esc(g.k) + '</b><span>most rated genre · ' + g.n + (g.n === 1 ? ' album' : ' albums') + ', avg ' + g.avg.toFixed(1) + '</span></div>' +
-        '<div class="tile"><b style="font-size:22px">' + esc(d.k) + '</b><span>most rated decade · ' + d.n + (d.n === 1 ? ' album' : ' albums') + ', avg ' + d.avg.toFixed(1) + '</span></div>' +
+        '<div class="tile"><b style="font-size:22px">' + esc(g.k) + '</b><span>most rated genre · ' + plural(g.n) + ', avg ' + g.avg.toFixed(1) + '</span></div>' +
+        '<div class="tile"><b style="font-size:22px">' + esc(d.k) + '</b><span>most rated decade · ' + plural(d.n) + ', avg ' + d.avg.toFixed(1) + '</span></div>' +
       '</div>' +
-      '<div class="panel two"><div><h3>Top rated</h3><ol class="ranked">' + byScore.slice(0, 5).map(line).join('') + '</ol></div>' +
-        (rows.length > 5 ? '<div><h3>Lowest rated</h3><ol class="ranked">' + byScore.slice(-3).reverse().map(line).join('') + '</ol></div>' : '') + '</div>' +
-      '<div class="panel"><h3>Recent ratings</h3><div class="list">' + rows.slice(0, 15).map(y => feedItemHtml(y.x, false)).join('') + '</div>' +
-        (p.sharesNotes ? '' : '<p class="note">' + esc(p.username) + ' keeps their notes private.</p>') + '</div>' +
-      '</div>';
+      '<div class="panel"><h3>Everything ' + esc(who === 'You' ? 'you’ve' : who + ' has') + ' rated</h3>' +
+        '<div class="stats">' + sortBtn('new', 'Newest') + sortBtn('high', 'Highest') + sortBtn('low', 'Lowest') + '</div>' +
+        '<div class="stats">' + chips + '</div>' +
+        (p.sharesNotes ? '' : '<p class="note">' + esc(p.username) + ' keeps their notes private, so only ratings are shown.</p>') +
+        (list.length ? '<div class="list">' + list.map(y => feedItemHtml(y.x, { showUser: false, owner: p.username, shared: p.sharesNotes })).join('') + '</div>'
+                     : '<p class="muted">Nothing rated from that decade yet.</p>') +
+      '</div></div>';
   }
+  const sortKey = x => x.at || (x.d ? x.d + 'T00:00:00.000Z' : '');
+
   $('view-feed').addEventListener('click', e => {
     const u = e.target.closest('[data-user]'); if (u) { renderProfile(u.dataset.user); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-back]')) { renderFeed(); return; }
+    const ps = e.target.closest('[data-psort]'); if (ps) { profSort = ps.dataset.psort; drawProfile(); return; }
+    const pd = e.target.closest('[data-pdec]'); if (pd) { const v = pd.dataset.pdec === '' ? null : Number(pd.dataset.pdec); profDecade = profDecade === v ? null : v; drawProfile(); return; }
     const l = e.target.closest('[data-listen]'); if (l) { chosen = null; startListening(Number(l.dataset.listen)); show('spin'); }
   });
-  if (_onHostedWeb) $('tab-feed').hidden = false;
+
+  // ---------- other people's ratings on album cards ----------
+  let OTHERS = {};
+  async function loadOthers() {
+    if (!_onHostedWeb) return;
+    try {
+      const r = await apiFetch('/api/others');
+      if (!r || !r.ok) return;
+      OTHERS = await r.json();
+      document.querySelectorAll('[data-others]').forEach(el => { el.removeAttribute('data-filled'); });
+      fillOthers();
+    } catch (e) {}
+  }
+  function othersHtml(a) { return _onHostedWeb ? '<div class="others" data-others="' + a.id + '"></div>' : ''; }
+  function fillOthers() {
+    document.querySelectorAll('[data-others]:not([data-filled])').forEach(el => {
+      el.dataset.filled = '1';
+      const list = (OTHERS[el.dataset.others] || []).slice().sort((p1, p2) => p2.r - p1.r);
+      if (!list.length) { el.innerHTML = ''; return; }
+      const summary = list.map(x => '<b>' + esc(x.user) + '</b> ' + fmtR(x.r) + '★').join(' · ');
+      const detail = list.map(x => '<div class="other"><span>' + userLink(x.user) + ' ' + starsHtml(x.r) + ' <span class="muted">' + esc(ago(x)) + '</span></span>' +
+        notesBlock(x, x.shared) + '</div>').join('');
+      el.innerHTML = '<details><summary>' + summary + '</summary>' + detail + '</details>';
+    });
+  }
+  // Fill these whenever any part of the page is redrawn (same trigger as the covers)
+  new MutationObserver(() => { clearTimeout(fillOthers.t); fillOthers.t = setTimeout(fillOthers, 30); })
+    .observe(document.body, { childList: true, subtree: true });
+  // Names inside album cards open the profile in the Feed tab
+  document.addEventListener('click', e => {
+    const u = e.target.closest('.others [data-user]'); if (!u) return;
+    e.preventDefault(); show('feed'); renderProfile(u.dataset.user); window.scrollTo(0, 0);
+  });
+  if (_onHostedWeb) { $('tab-feed').hidden = false; loadOthers(); }
   document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) show(b.dataset.view); });
+
+  // Logo: back to the start — the album you're listening to, or the questions
+  $('homeLink').addEventListener('click', e => {
+    e.preventDefault();
+    justSaved = null;
+    $('pick').hidden = true;
+    show('spin');
+    renderNow(); renderRecent();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
 
   $('goPick').onclick = () => { seen = new Set(); pick(); };
 
