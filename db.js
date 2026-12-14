@@ -90,8 +90,7 @@ function initSchema(db) {
     db.run('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)',
       [username, email, hash, 'admin']);
     persist(db);
-    console.log(`Default admin created: username="${username}", password="${defaultPassword}"`);
-    console.log('Change via Settings → Change Password, or set ADMIN_PASSWORD env var.');
+    console.log(`Default admin created: username="${username}" (password from ADMIN_PASSWORD)`);
   }
 }
 
