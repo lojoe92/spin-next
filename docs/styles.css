@@ -189,3 +189,12 @@ code { font: 13px var(--mono); background: var(--sleeve); border: 1px solid var(
 .item { grid-template-columns: 44px 1fr auto; }
 .item .acts { grid-column: 2 / -1; }
 @media (max-width: 420px) { .disc-wrap { width: 84px; } }
+
+/* decade filter chips (Log) */
+.stats { display: flex; flex-wrap: wrap; gap: 6px; }
+.dchip { font: 500 13px var(--mono); color: var(--ink); background: var(--sleeve); border: 1px solid var(--line); border-radius: 999px; padding: 6px 11px; cursor: pointer; }
+.dchip b { font-weight: 600; color: var(--accent); margin-left: 2px; }
+.dchip.empty { color: var(--muted); }
+.dchip.empty b { color: var(--muted); font-weight: 400; }
+.dchip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.dchip.on b { color: var(--accent-ink); }

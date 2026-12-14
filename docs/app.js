@@ -594,15 +594,24 @@
   });
 
   // ---------- log ----------
+  // Decade filter chips at the top of the Log (the Stats tab has the full decade chart)
+  let logDecade = null;
+  const decadeOf = a => Math.floor(a.year / 10) * 10;
   function renderStats() {
     const decs = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
-    $('decadeStats').innerHTML = decs.map(d => {
-      const all = A.filter(a => a.edition !== -1 && Math.floor(a.year / 10) * 10 === d);
-      const done = all.filter(isRated).length;
-      const pct = all.length ? done / all.length * 100 : 0;
-      return '<div class="stat" title="' + done + ' of ' + all.length + '"><div class="meter"><i style="height:' + Math.max(pct, done ? 4 : 0) + '%"></i></div><span>\'' + String(d).slice(2) + 's ' + done + '/' + all.length + '</span></div>';
-    }).join('');
+    const rated = A.filter(isRated);
+    const isOn = d => d === '' ? logDecade == null : logDecade === d;
+    const chip = (d, label, n) => '<button type="button" class="dchip' + (isOn(d) ? ' on' : '') + (n ? '' : ' empty') + '" data-dec="' + d + '" aria-pressed="' + isOn(d) + '">' +
+      label + ' <b>' + n + '</b></button>';
+    $('decadeStats').innerHTML = chip('', 'All', rated.length) +
+      decs.map(d => chip(d, '\'' + String(d).slice(2) + 's', rated.filter(a => decadeOf(a) === d).length)).join('');
   }
+  $('decadeStats').addEventListener('click', e => {
+    const b = e.target.closest('[data-dec]'); if (!b) return;
+    const d = b.dataset.dec === '' ? null : Number(b.dataset.dec);
+    logDecade = logDecade === d ? null : d;
+    renderLog();
+  });
   function itemHtml(a, note) {
     const r = ratingOf(a);
     const acts = [];
@@ -618,8 +627,9 @@
     renderStats();
     const q = norm($('search').value || '');
     let rows;
-    if (q) rows = A.filter(a => norm(a.artist + a.title).includes(q)).slice(0, 60);
-    else rows = A.filter(isRated).sort((x, y) => String(ratingOf(y).d || '').localeCompare(String(ratingOf(x).d || '')) || y.id - x.id);
+    const inDec = a => logDecade == null || decadeOf(a) === logDecade;
+    if (q) rows = A.filter(a => inDec(a) && norm(a.artist + a.title).includes(q)).slice(0, 60);
+    else rows = A.filter(a => inDec(a) && isRated(a)).sort((x, y) => String(ratingOf(y).d || '').localeCompare(String(ratingOf(x).d || '')) || y.id - x.id);
     const p = pending();
     $('pendingBox').innerHTML = p.length && _onHostedWeb
       ? '<div class="status warn">' + p.length + ' rating' + (p.length === 1 ? ' is' : 's are') + ' only on this device so far. ' + (p.length === 1 ? 'It' : 'They') + ' will be sent automatically when you’re online.</div>'
@@ -628,11 +638,11 @@
     if (q) {
       $('list').innerHTML = rows.length ? rows.map(a => itemHtml(a)).join('') : '<p class="muted">No album matches “' + esc($('search').value) + '”.</p>';
     } else {
-      const sug = suggestedUnrated();
+      const sug = suggestedUnrated().filter(x => inDec(x.a));
       $('list').innerHTML =
         (sug.length ? '<h3 class="sub">Suggested, not rated yet</h3>' + sug.map(x => itemHtml(x.a, 'suggested ' + x.d)).join('') : '') +
         '<h3 class="sub">Rated</h3>' +
-        (rows.length ? rows.map(a => itemHtml(a)).join('') : '<p class="muted">Nothing rated yet. Your first rating will show up here.</p>');
+        (rows.length ? rows.map(a => itemHtml(a)).join('') : '<p class="muted">' + (logDecade != null ? 'Nothing rated from the \'' + String(logDecade).slice(2) + 's yet.' : 'Nothing rated yet. Your first rating will show up here.') + '</p>');
     }
   }
   $('list').addEventListener('click', e => {
