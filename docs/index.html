@@ -30,6 +30,7 @@
     <button role="tab" id="tab-spin" aria-selected="true" data-view="spin">Spin</button>
     <button role="tab" id="tab-log" aria-selected="false" data-view="log">Log<span class="dot" id="pendingDot" hidden></span></button>
     <button role="tab" id="tab-stats" aria-selected="false" data-view="stats">Stats</button>
+    <button role="tab" id="tab-feed" aria-selected="false" data-view="feed" hidden>Feed</button>
     <button role="tab" id="tab-settings" aria-selected="false" data-view="settings">Settings</button>
   </nav>
 
@@ -72,6 +73,10 @@
     </section>
 
     <!-- SETTINGS -->
+    <section id="view-feed" hidden>
+      <div id="feed"></div>
+    </section>
+
     <section id="view-settings" hidden>
       <div style="display:grid;gap:6px">
         <h2 style="font-size:22px">Sync with your sheet</h2>

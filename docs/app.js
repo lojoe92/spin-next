@@ -778,11 +778,93 @@
 
   // ---------- tabs ----------
   function show(view) {
-    ['spin', 'log', 'stats', 'settings'].forEach(v => { $('view-' + v).hidden = v !== view; $('tab-' + v).setAttribute('aria-selected', String(v === view)); });
+    ['spin', 'log', 'stats', 'feed', 'settings'].forEach(v => { $('view-' + v).hidden = v !== view; $('tab-' + v).setAttribute('aria-selected', String(v === view)); });
     if (view === 'log') renderLog();
     if (view === 'stats') renderInsights();
+    if (view === 'feed') renderFeed();
     if (view === 'settings') renderSettings();
   }
+
+  // ---------- feed + profiles (hosted only) ----------
+  const me = () => localStorage.getItem('sn_username') || '';
+  function ago(x) {
+    if (!x.at) return x.d || '';
+    const s = (Date.now() - new Date(x.at).getTime()) / 1000;
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    if (s < 7 * 86400) return Math.floor(s / 86400) + ' d ago';
+    return x.at.slice(0, 10);
+  }
+  function userLink(name) {
+    return '<button type="button" class="linkbtn userlink" data-user="' + esc(name) + '">' + esc(name === me() ? 'You' : name) + '</button>';
+  }
+  function feedItemHtml(x, showUser) {
+    const a = byId.get(x.id); if (!a) return '';
+    const mine = S.ratings[a.id];
+    const acts = [];
+    if (showUser && x.user !== me()) {
+      acts.push(mine ? '<span class="muted">You: ' + fmtR(mine.r) + '/5</span>'
+                     : '<button class="linkbtn" data-listen="' + a.id + '">Listen to this</button>');
+    }
+    acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>');
+    const extra = (x.t ? '<em>Standouts: ' + esc(x.t) + '</em>' : '') + (x.n ? '<em>' + esc(x.n) + '</em>' : '');
+    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t">' +
+      (showUser ? '<span class="who">' + userLink(x.user) + ' rated</span>' : '') +
+      '<b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + ' · ' + esc(ago(x)) + '</span>' + extra + '</div>' +
+      '<div class="r">' + fmtR(x.r) + '<span class="muted">/5</span></div>' +
+      '<div class="acts">' + acts.join('') + '</div></div>';
+  }
+  async function renderFeed() {
+    const el = $('feed');
+    el.innerHTML = '<p class="muted">Loading…</p>';
+    const r = await apiFetch('/api/feed?limit=80');
+    if (!r || !r.ok) { el.innerHTML = '<div class="status warn">Couldn’t load the feed. Check your connection and try again.</div>'; return; }
+    const items = await r.json();
+    el.innerHTML = '<h2 style="font-size:22px;margin-bottom:4px">What everyone’s rating</h2>' +
+      '<p class="muted" style="margin:0 0 6px">Newest first. Tap a name to see their stats.</p>' +
+      (items.length ? '<div class="list">' + items.map(x => feedItemHtml(x, true)).join('') + '</div>'
+                    : '<p class="muted">No ratings yet.</p>');
+  }
+  async function renderProfile(name) {
+    const el = $('feed');
+    el.innerHTML = '<p class="muted">Loading…</p>';
+    const r = await apiFetch('/api/profile/' + encodeURIComponent(name));
+    if (!r || !r.ok) { el.innerHTML = '<div class="status warn">Couldn’t load ' + esc(name) + '’s profile.</div>'; return; }
+    const p = await r.json();
+    const rows = p.ratings.map(x => ({ x, a: byId.get(x.id) })).filter(y => y.a);
+    const back = '<button class="linkbtn" data-back="1" style="justify-self:start">← Back to the feed</button>';
+    if (!rows.length) { el.innerHTML = back + '<h2 style="font-size:22px">' + esc(p.username) + '</h2><p class="muted">No ratings yet.</p>'; return; }
+    const avg = rows.reduce((t, y) => t + y.x.r, 0) / rows.length;
+    const top = (key) => {
+      const m = {};
+      rows.forEach(y => { const k = key(y.a); (m[k] = m[k] || []).push(y.x.r); });
+      return Object.entries(m).map(([k, v]) => ({ k, n: v.length, avg: v.reduce((s, z) => s + z, 0) / v.length }))
+        .sort((p1, p2) => p2.n - p1.n || p2.avg - p1.avg)[0];
+    };
+    const g = top(a => a.genre), d = top(a => "'" + String(Math.floor(a.year / 10) * 10).slice(2) + 's');
+    const byScore = rows.slice().sort((p1, p2) => p2.x.r - p1.x.r || String(p2.x.d).localeCompare(String(p1.x.d)));
+    const line = y => albumLine({ a: y.a, r: { r: y.x.r } });   // same rows as the Stats tab
+    el.innerHTML = '<div style="display:grid;gap:16px">' + back +
+      '<h2 style="font-size:26px">' + esc(p.username === me() ? 'You' : p.username) + '</h2>' +
+      '<div class="tiles">' +
+        '<div class="tile"><b>' + rows.length + '</b><span>of ' + A.length.toLocaleString() + ' rated · ' + (rows.length / A.length * 100).toFixed(1) + '%</span></div>' +
+        '<div class="tile"><b>' + avg.toFixed(2) + '</b><span>average rating out of 5</span></div>' +
+        '<div class="tile"><b style="font-size:22px">' + esc(g.k) + '</b><span>most rated genre · ' + g.n + (g.n === 1 ? ' album' : ' albums') + ', avg ' + g.avg.toFixed(1) + '</span></div>' +
+        '<div class="tile"><b style="font-size:22px">' + esc(d.k) + '</b><span>most rated decade · ' + d.n + (d.n === 1 ? ' album' : ' albums') + ', avg ' + d.avg.toFixed(1) + '</span></div>' +
+      '</div>' +
+      '<div class="panel two"><div><h3>Top rated</h3><ol class="ranked">' + byScore.slice(0, 5).map(line).join('') + '</ol></div>' +
+        (rows.length > 5 ? '<div><h3>Lowest rated</h3><ol class="ranked">' + byScore.slice(-3).reverse().map(line).join('') + '</ol></div>' : '') + '</div>' +
+      '<div class="panel"><h3>Recent ratings</h3><div class="list">' + rows.slice(0, 15).map(y => feedItemHtml(y.x, false)).join('') + '</div>' +
+        (p.sharesNotes ? '' : '<p class="note">' + esc(p.username) + ' keeps their notes private.</p>') + '</div>' +
+      '</div>';
+  }
+  $('view-feed').addEventListener('click', e => {
+    const u = e.target.closest('[data-user]'); if (u) { renderProfile(u.dataset.user); window.scrollTo(0, 0); return; }
+    if (e.target.closest('[data-back]')) { renderFeed(); return; }
+    const l = e.target.closest('[data-listen]'); if (l) { chosen = null; startListening(Number(l.dataset.listen)); show('spin'); }
+  });
+  if (_onHostedWeb) $('tab-feed').hidden = false;
   document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) show(b.dataset.view); });
 
   $('goPick').onclick = () => { seen = new Set(); pick(); };
@@ -811,6 +893,7 @@
           <label>Signed in as</label>
           <div style="padding:10px 0;font-weight:600">${(localStorage.getItem('sn_username') || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>
         </div>
+        <label class="switch" style="margin-bottom:6px"><input type="checkbox" id="shareNotes" checked> Show my notes and standout tracks to other users in the Feed</label>
         <div class="actions" style="display:flex;gap:10px;flex-wrap:wrap">
           <button type="button" id="btnChangePw" class="btn">Change password</button>
           ${localStorage.getItem('sn_role') === 'admin' ? '<a href="/admin.html" class="btn">Manage users</a>' : ''}
@@ -848,6 +931,13 @@
         if (!r || !r.ok) { const d = r ? await r.json() : {}; setStatus(d.error || 'Failed', 'warn'); return; }
         $('pwChange').hidden = true; $('pwCur').value = ''; $('pwNew').value = '';
         setStatus('Password updated', 'ok');
+      };
+      apiFetch('/api/me').then(r => r && r.ok ? r.json() : null).then(m => { if (m) $('shareNotes').checked = m.shareNotes !== false; }).catch(() => {});
+      $('shareNotes').onchange = async e => {
+        const on = e.target.checked;
+        const r = await apiFetch('/api/me', { method: 'PUT', body: JSON.stringify({ shareNotes: on }) }).catch(() => null);
+        if (!r || !r.ok) { e.target.checked = !on; setStatus('Couldn’t save that setting. Try again.', 'warn'); return; }
+        setStatus(on ? 'Your notes are visible to other users.' : 'Your notes are now private. Others see only your ratings.', 'ok');
       };
     }
     const envNote = $('envNote');

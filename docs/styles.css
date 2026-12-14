@@ -198,3 +198,7 @@ code { font: 13px var(--mono); background: var(--sleeve); border: 1px solid var(
 .dchip.empty b { color: var(--muted); font-weight: 400; }
 .dchip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .dchip.on b { color: var(--accent-ink); }
+
+/* feed */
+.item .who { display: block; font-size: 13px; color: var(--muted); margin-bottom: 1px; }
+.userlink { font-weight: 600; color: var(--accent); }

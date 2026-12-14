@@ -79,6 +79,9 @@ function initSchema(db) {
     );
   `);
 
+  // Migrations
+  try { db.run('ALTER TABLE users ADD COLUMN share_notes INTEGER DEFAULT 1'); } catch (_) { /* already there */ }
+
   // Default admin if no users exist
   const rows = db.exec('SELECT COUNT(*) AS c FROM users');
   const count = rows[0]?.values[0][0] || 0;
@@ -154,13 +157,17 @@ function mergeState(cur, inc) {
   cur = cur || {}; inc = inc || {};
   const out = Object.assign({}, cur);
   const ratings = Object.assign({}, cur.ratings || {});
+  const now = new Date().toISOString();
   for (const [id, r] of Object.entries(inc.ratings || {})) {
     if (!r) continue;
     const old = ratings[id] || {};
+    // Stamp the exact time a rating is first saved or changed (drives the feed)
+    const changed = !ratings[id] || old.r !== r.r || (r.n && r.n !== old.n) || (r.t && r.t !== old.t);
     ratings[id] = Object.assign({}, old, r, {
       n: r.n || old.n || '',
       t: r.t || old.t || '',
       s: 1,
+      at: changed ? now : (old.at || r.at || ''),
     });
   }
   out.ratings = ratings;
@@ -174,6 +181,22 @@ function mergeState(cur, inc) {
   out.history = [...hist.values()].sort((a, b) => String(b.d || '').localeCompare(String(a.d || ''))).slice(0, 60);
   for (const k of ['prefs', 'now', 'nowSince', 'draft']) if (k in inc) out[k] = inc[k];
   return out;
+}
+
+// Every user with their state — for the feed and profiles
+function getAllUserStates(db) {
+  return queryAll(db, `SELECT u.id, u.username, COALESCE(u.share_notes, 1) AS share_notes, s.data
+                       FROM users u LEFT JOIN spin_state s ON s.user_id = u.id`)
+    .map(row => {
+      let state = {};
+      try { state = JSON.parse(row.data || '{}'); } catch (_) {}
+      return { id: row.id, username: row.username, shareNotes: !!row.share_notes, state };
+    });
+}
+
+function setShareNotes(db, userId, on) {
+  db.run('UPDATE users SET share_notes = ? WHERE id = ?', [on ? 1 : 0, userId]);
+  persist(db);
 }
 
 function setState(db, userId, obj) {
@@ -267,7 +290,7 @@ module.exports = {
   getDb,
   getUserByUsername, getUserByEmail, getUserById, getAllUsers,
   createUser, updateUser, updatePassword, deleteUser,
-  getState, setState, mergeState,
+  getState, setState, mergeState, getAllUserStates, setShareNotes,
   createInvitation, getInvitationByTokenHash, getPendingInvitationByEmail,
   getAllPendingInvitations, markInvitationAccepted, deleteInvitation,
   createOpenInvitation, getOpenInvitationByTokenHash, getActiveOpenInvitations,

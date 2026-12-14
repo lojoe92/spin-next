@@ -79,7 +79,47 @@ app.get('/api/me', requireAuth, async (req, res) => {
   const db = await db_module.getDb();
   const user = db_module.getUserById(db, req.user.userId);
   if (!user) return res.status(404).json({ error: 'Not found' });
-  res.json({ id: user.id, username: user.username, email: user.email, role: user.role });
+  res.json({ id: user.id, username: user.username, email: user.email, role: user.role, shareNotes: user.share_notes !== 0 });
+});
+
+app.put('/api/me', requireAuth, async (req, res) => {
+  const { shareNotes } = req.body || {};
+  if (typeof shareNotes !== 'boolean') return res.status(400).json({ error: 'shareNotes must be true or false' });
+  const db = await db_module.getDb();
+  db_module.setShareNotes(db, req.user.userId, shareNotes);
+  res.json({ ok: true, shareNotes });
+});
+
+// ── Feed + profiles (everyone signed in can see everyone's ratings) ───────
+
+// A rating as other people see it: notes and standout tracks only if that user shares them
+function publicRating(id, r, shareNotes) {
+  return { id: Number(id), r: r.r, d: r.d || '', at: r.at || '', ...(shareNotes ? { n: r.n || '', t: r.t || '' } : {}) };
+}
+const sortKey = x => x.at || (x.d ? x.d + 'T00:00:00.000Z' : '');
+
+app.get('/api/feed', requireAuth, async (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 1), 200);
+  const db = await db_module.getDb();
+  const items = [];
+  for (const u of db_module.getAllUserStates(db)) {
+    for (const [id, r] of Object.entries(u.state.ratings || {})) {
+      if (r && r.r != null) items.push({ user: u.username, ...publicRating(id, r, u.shareNotes) });
+    }
+  }
+  items.sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
+  res.json(items.slice(0, limit));
+});
+
+app.get('/api/profile/:username', requireAuth, async (req, res) => {
+  const db = await db_module.getDb();
+  const u = db_module.getAllUserStates(db).find(x => x.username === req.params.username);
+  if (!u) return res.status(404).json({ error: 'No such user' });
+  const ratings = Object.entries(u.state.ratings || {})
+    .filter(([, r]) => r && r.r != null)
+    .map(([id, r]) => publicRating(id, r, u.shareNotes))
+    .sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
+  res.json({ username: u.username, sharesNotes: u.shareNotes, ratings });
 });
 
 // ── Per-user state (the ratings/notes/prefs blob) ─────────────────────────
