@@ -100,7 +100,7 @@
     if (_onHostedWeb) {
       // Debounced background sync to our Node backend
       clearTimeout(apiSyncTimer);
-      apiSyncTimer = setTimeout(() => { _syncUpApi().catch(() => {}); }, 500);
+      apiSyncTimer = setTimeout(() => { apiSyncTimer = null; _syncUpApi().catch(() => {}); }, 500);
       return;
     }
     if (!dbRef) return;
@@ -192,17 +192,18 @@
       S.prefs = Object.assign({}, server.prefs, S.prefs || {});
     }
     if (server.now !== undefined && !S.now) { S.now = server.now; S.nowSince = server.nowSince; }
+    if (server.draft && !S.draft) S.draft = server.draft;
     lsSet(S);
     return n;
   }
 
   // Hosted-web: push the current state blob; mark everything synced on success
-  async function _syncUpApi() {
+  async function _syncUpApi(opts) {
     const payload = {
       ratings: S.ratings, skipped: S.skipped, history: S.history, prefs: S.prefs,
-      now: S.now, nowSince: S.nowSince,
+      now: S.now, nowSince: S.nowSince, draft: S.draft || null,
     };
-    const r = await apiFetch('/api/state', { method: 'PUT', body: JSON.stringify(payload) });
+    const r = await apiFetch('/api/state', Object.assign({ method: 'PUT', body: JSON.stringify(payload) }, opts || {}));
     if (!r || !r.ok) return 0;
     let up = 0;
     for (const id of Object.keys(S.ratings)) {
@@ -716,9 +717,15 @@
           <div class="actions" style="display:flex;gap:10px"><button type="button" id="pwSave" class="btn">Save</button><button type="button" id="pwCancel" class="btn">Cancel</button></div>
         </div>
       `;
-      $('btnSignOut').onclick = () => {
+      $('btnSignOut').onclick = async () => {
+        // Save anything not yet on the server before clearing this device's copy
+        clearTimeout(apiSyncTimer); apiSyncTimer = null;
+        try { await _syncUpApi(); } catch {}
+        if (pending().length) {
+          if (!confirm('Some ratings haven’t reached the server yet (are you offline?). Sign out anyway and lose them on this device?')) return;
+        }
         Object.keys(localStorage).filter(k => k.startsWith('sn_')).forEach(k => localStorage.removeItem(k));
-        try { localStorage.removeItem('spinnext.v1'); } catch {}
+        try { localStorage.removeItem('spinnext.v1'); localStorage.removeItem('spinnext.owner'); } catch {}
         window.location.replace('/login.html');
       };
       $('btnChangePw').onclick = () => { $('pwChange').hidden = false; };
@@ -736,6 +743,17 @@
     if (envNote) envNote.textContent = 'Your ratings are stored on your account and sync across any device you sign in from.';
     const syncBtn = $('syncNow');
     if (syncBtn) syncBtn.hidden = false;
+  }
+
+  if (_onHostedWeb) {
+    // Send a pending save straight away if the tab is closed or put in the background
+    const flushNow = () => {
+      if (!apiSyncTimer && !pending().length) return;
+      clearTimeout(apiSyncTimer); apiSyncTimer = null;
+      _syncUpApi({ keepalive: true }).catch(() => {});
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNow(); });
   }
 
   if (inArtifact && window.claude && typeof window.claude.use === 'function') connectDb();

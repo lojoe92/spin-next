@@ -147,6 +147,35 @@ function getState(db, userId) {
   if (!row) return {};
   try { return JSON.parse(row.data); } catch { return {}; }
 }
+// Merge a device's copy into the stored state so no device can wipe another's data.
+// Ratings are only ever added or updated (the app has no "unrate"), skips only grow,
+// and a rating without notes never blanks notes saved from another device.
+function mergeState(cur, inc) {
+  cur = cur || {}; inc = inc || {};
+  const out = Object.assign({}, cur);
+  const ratings = Object.assign({}, cur.ratings || {});
+  for (const [id, r] of Object.entries(inc.ratings || {})) {
+    if (!r) continue;
+    const old = ratings[id] || {};
+    ratings[id] = Object.assign({}, old, r, {
+      n: r.n || old.n || '',
+      t: r.t || old.t || '',
+      s: 1,
+    });
+  }
+  out.ratings = ratings;
+  out.skipped = Array.from(new Set([...(cur.skipped || []), ...(inc.skipped || [])]));
+  const hist = new Map();
+  for (const h of [...(cur.history || []), ...(inc.history || [])]) {
+    if (!h || h.id == null) continue;
+    const prev = hist.get(h.id);
+    if (!prev || String(h.d || '') > String(prev.d || '')) hist.set(h.id, h);
+  }
+  out.history = [...hist.values()].sort((a, b) => String(b.d || '').localeCompare(String(a.d || ''))).slice(0, 60);
+  for (const k of ['prefs', 'now', 'nowSince', 'draft']) if (k in inc) out[k] = inc[k];
+  return out;
+}
+
 function setState(db, userId, obj) {
   const json = JSON.stringify(obj || {});
   db.run(
@@ -238,7 +267,7 @@ module.exports = {
   getDb,
   getUserByUsername, getUserByEmail, getUserById, getAllUsers,
   createUser, updateUser, updatePassword, deleteUser,
-  getState, setState,
+  getState, setState, mergeState,
   createInvitation, getInvitationByTokenHash, getPendingInvitationByEmail,
   getAllPendingInvitations, markInvitationAccepted, deleteInvitation,
   createOpenInvitation, getOpenInvitationByTokenHash, getActiveOpenInvitations,

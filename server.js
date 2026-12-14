@@ -93,8 +93,9 @@ app.put('/api/state', requireAuth, async (req, res) => {
   const body = req.body || {};
   if (typeof body !== 'object') return res.status(400).json({ error: 'Body must be an object' });
   const db = await db_module.getDb();
-  db_module.setState(db, req.user.userId, body);
-  res.json({ ok: true });
+  const merged = db_module.mergeState(db_module.getState(db, req.user.userId), body);
+  db_module.setState(db, req.user.userId, merged);
+  res.json({ ok: true, ratings: Object.keys(merged.ratings).length });
 });
 
 // ── User management (admin) ───────────────────────────────────────────────
