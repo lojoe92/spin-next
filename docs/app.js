@@ -865,10 +865,34 @@
     const parts = (x.t ? '<em>Standouts: ' + esc(x.t) + '</em>' : '') + (x.n ? '<em>' + esc(x.n) + '</em>' : '');
     return (parts || '<em class="muted">No notes</em>') + listenLine(x);
   }
+  const HEART = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.8.7-.8a5 5 0 0 1 7.1 7.1z"/></svg>';
+  function heartHtml(x, owner) {
+    const n = x.hearts || 0, label = n + (n === 1 ? ' heart' : ' hearts');
+    // Your own ratings show the count but can't be hearted
+    if (owner === me()) return '<span class="heart own" title="' + label + '">' + HEART + '<b>' + n + '</b></span>';
+    return '<button type="button" class="heart" data-heart="' + esc(owner) + '" data-album="' + x.id + '" aria-pressed="' + !!x.hearted + '" aria-label="Heart this rating, ' + label + '">' + HEART + '<b>' + n + '</b></button>';
+  }
+  async function toggleHeart(b) {
+    const owner = b.dataset.heart, id = Number(b.dataset.album), was = b.getAttribute('aria-pressed') === 'true';
+    const paint = (on, n) => {
+      b.setAttribute('aria-pressed', String(on)); b.querySelector('b').textContent = n;
+      b.setAttribute('aria-label', 'Heart this rating, ' + n + (n === 1 ? ' heart' : ' hearts'));
+    };
+    const before = Number(b.querySelector('b').textContent);
+    b.disabled = true; paint(!was, before + (was ? -1 : 1));
+    try {
+      const r = await apiFetch('/api/hearts/' + encodeURIComponent(owner) + '/' + id, { method: was ? 'DELETE' : 'PUT' });
+      if (!r || !r.ok) throw new Error();
+      const h = await r.json(); paint(h.hearted, h.hearts);
+      const x = profile && profile.username === owner && profile.ratings.find(y => y.id === id);
+      if (x) Object.assign(x, h);
+    } catch (e) { paint(was, before); }
+    b.disabled = false;
+  }
   function feedItemHtml(x, opts) {
     const a = byId.get(x.id); if (!a) return '';
     const showUser = opts.showUser, mine = S.ratings[a.id];
-    const acts = [];
+    const acts = [heartHtml(x, opts.owner || x.user)];
     if (x.user !== me() && opts.owner !== me()) {
       acts.push(mine ? '<span class="muted">You: ' + fmtR(mine.r) + '/5</span>'
                      : '<button class="linkbtn" data-listen="' + a.id + '">Listen to this</button>');
@@ -960,6 +984,7 @@
   const sortKey = x => x.at || (x.d ? x.d + 'T00:00:00.000Z' : '');
 
   $('view-feed').addEventListener('click', e => {
+    const h = e.target.closest('[data-heart]'); if (h) { toggleHeart(h); return; }
     const u = e.target.closest('[data-user]'); if (u) { renderProfile(u.dataset.user); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-back]')) { renderFeed(); return; }
     const ps = e.target.closest('[data-psort]'); if (ps) { profSort = ps.dataset.psort; drawProfile(); return; }

@@ -69,6 +69,13 @@ function initSchema(db) {
       used_for_email TEXT,
       created_at TEXT DEFAULT (datetime('now'))
     );
+    CREATE TABLE IF NOT EXISTS hearts (
+      rater_id INTEGER NOT NULL,
+      album_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (rater_id, album_id, user_id)
+    );
     CREATE TABLE IF NOT EXISTS password_resets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -139,6 +146,7 @@ function updatePassword(db, userId, newHash) {
 }
 function deleteUser(db, id) {
   db.run('DELETE FROM spin_state WHERE user_id = ?', [id]);
+  db.run('DELETE FROM hearts WHERE user_id = ? OR rater_id = ?', [id, id]);
   db.run('DELETE FROM users WHERE id = ?', [id]);
   persist(db);
 }
@@ -195,6 +203,21 @@ function getAllUserStates(db) {
       try { state = JSON.parse(row.data || '{}'); } catch (_) {}
       return { id: row.id, username: row.username, shareNotes: !!row.share_notes, state };
     });
+}
+
+// ── Hearts on other people's ratings (the primary key allows one per person) ──
+
+function setHeart(db, raterId, albumId, userId, on) {
+  if (on) db.run('INSERT OR IGNORE INTO hearts (rater_id, album_id, user_id) VALUES (?, ?, ?)', [raterId, albumId, userId]);
+  else db.run('DELETE FROM hearts WHERE rater_id = ? AND album_id = ? AND user_id = ?', [raterId, albumId, userId]);
+  persist(db);
+}
+
+// Map of "raterId:albumId" -> { hearts, hearted } as seen by one user
+function getHearts(db, viewerId) {
+  return new Map(queryAll(db,
+    `SELECT rater_id, album_id, COUNT(*) AS n, MAX(user_id = ?) AS mine FROM hearts GROUP BY rater_id, album_id`, [viewerId])
+    .map(h => [h.rater_id + ':' + h.album_id, { hearts: h.n, hearted: !!h.mine }]));
 }
 
 function setShareNotes(db, userId, on) {
@@ -293,7 +316,7 @@ module.exports = {
   getDb,
   getUserByUsername, getUserByEmail, getUserById, getAllUsers,
   createUser, updateUser, updatePassword, deleteUser,
-  getState, setState, mergeState, getAllUserStates, setShareNotes,
+  getState, setState, mergeState, getAllUserStates, setShareNotes, setHeart, getHearts,
   createInvitation, getInvitationByTokenHash, getPendingInvitationByEmail,
   getAllPendingInvitations, markInvitationAccepted, deleteInvitation,
   createOpenInvitation, getOpenInvitationByTokenHash, getActiveOpenInvitations,

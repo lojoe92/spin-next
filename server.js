@@ -98,13 +98,31 @@ function publicRating(id, r, shareNotes) {
 }
 const sortKey = x => x.at || (x.d ? x.d + 'T00:00:00.000Z' : '');
 
+const heartsOf = (map, raterId, albumId) => map.get(raterId + ':' + albumId) || { hearts: 0, hearted: false };
+
+// Heart (PUT) or un-heart (DELETE) someone else's rating
+async function heartRoute(req, res) {
+  const db = await db_module.getDb();
+  const rater = db_module.getUserByUsername(db, req.params.username);
+  const albumId = Number(req.params.albumId);
+  const rating = rater && (db_module.getState(db, rater.id).ratings || {})[albumId];
+  if (!rating || rating.r == null) return res.status(404).json({ error: 'No such rating' });
+  if (rater.id === req.user.userId) return res.status(400).json({ error: 'You can’t heart your own rating' });
+  if (!db_module.getUserById(db, req.user.userId)) return res.status(401).json({ error: 'Unauthorized' });
+  db_module.setHeart(db, rater.id, albumId, req.user.userId, req.method === 'PUT');
+  res.json(heartsOf(db_module.getHearts(db, req.user.userId), rater.id, albumId));
+}
+app.put('/api/hearts/:username/:albumId', requireAuth, heartRoute);
+app.delete('/api/hearts/:username/:albumId', requireAuth, heartRoute);
+
 app.get('/api/feed', requireAuth, async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 1), 200);
   const db = await db_module.getDb();
+  const hearts = db_module.getHearts(db, req.user.userId);
   const items = [];
   for (const u of db_module.getAllUserStates(db)) {
     for (const [id, r] of Object.entries(u.state.ratings || {})) {
-      if (r && r.r != null) items.push({ user: u.username, ...publicRating(id, r, u.shareNotes) });
+      if (r && r.r != null) items.push({ user: u.username, ...publicRating(id, r, u.shareNotes), ...heartsOf(hearts, u.id, id) });
     }
   }
   items.sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
@@ -146,9 +164,10 @@ app.get('/api/profile/:username', requireAuth, async (req, res) => {
   const db = await db_module.getDb();
   const u = db_module.getAllUserStates(db).find(x => x.username === req.params.username);
   if (!u) return res.status(404).json({ error: 'No such user' });
+  const hearts = db_module.getHearts(db, req.user.userId);
   const ratings = Object.entries(u.state.ratings || {})
     .filter(([, r]) => r && r.r != null)
-    .map(([id, r]) => publicRating(id, r, u.shareNotes))
+    .map(([id, r]) => ({ ...publicRating(id, r, u.shareNotes), ...heartsOf(hearts, u.id, id) }))
     .sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
   res.json({ username: u.username, sharesNotes: u.shareNotes, ratings });
 });

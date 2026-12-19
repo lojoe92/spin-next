@@ -239,3 +239,14 @@ code { font: 13px var(--mono); background: var(--sleeve); border: 1px solid var(
 .listen legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
 .listen legend .muted { font-weight: 400; }
 .field select { font: inherit; color: inherit; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--sleeve); width: 100%; min-width: 0; }
+
+/* hearts */
+.heart { display: inline-flex; align-items: center; gap: 5px; font: 500 13px var(--mono); color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+button.heart { cursor: pointer; }
+.heart b { font-weight: 500; }
+.heart svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+button.heart:hover { border-color: #d6336c; color: #d6336c; }
+.heart[aria-pressed="true"] { color: #d6336c; border-color: #d6336c; }
+.heart[aria-pressed="true"] svg { fill: currentColor; }
+.heart.own { border-color: transparent; padding-left: 0; }
+.item .acts { align-items: center; }
