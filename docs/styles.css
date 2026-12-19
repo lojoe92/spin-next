@@ -250,3 +250,11 @@ button.heart:hover { border-color: #d6336c; color: #d6336c; }
 .heart[aria-pressed="true"] svg { fill: currentColor; }
 .heart.own { border-color: transparent; padding-left: 0; }
 .item .acts { align-items: center; }
+
+/* heart notifications */
+.tabs .dot.hearts { background: #d6336c; color: #fff; }
+.notifs { list-style: none; margin: 0 0 22px; padding: 0; border-top: 1px solid var(--line); }
+.notifs li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.notifs svg { flex: none; margin-top: 2px; fill: none; stroke: #d6336c; stroke-width: 2; }
+.notifs .new { background: rgba(214, 51, 108, .08); }
+.notifs .new svg { fill: #d6336c; }

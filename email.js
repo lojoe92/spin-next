@@ -97,4 +97,24 @@ async function sendPasswordReset({ to, username, token }) {
   });
 }
 
-module.exports = { isConfigured, sendEmail, sendTestEmail, sendInvitation, sendPasswordReset, APP_URL };
+const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// hearts: [{ from, title, artist }], never empty
+async function sendHeartDigest({ to, username, hearts }) {
+  const one = hearts.length === 1 ? hearts[0] : null;
+  const subject = one ? `${one.from} hearted your rating of ${one.title}` : `${hearts.length} new hearts on your ratings`;
+  const off = 'You get this at most once a day, and only when someone hearted one of your ratings. You can turn it off in Settings.';
+  return sendEmail({
+    to, subject,
+    html: wrapInLayout(`
+      <p>Hello ${escHtml(username)},</p>
+      <p>${one ? 'Someone liked what you had to say:' : 'People liked what you had to say:'}</p>
+      <ul style="padding-left:20px">${hearts.map(h => `<li style="margin-bottom:6px"><strong>${escHtml(h.from)}</strong> hearted your rating of <em>${escHtml(h.title)}</em>${h.artist ? ' by ' + escHtml(h.artist) : ''}</li>`).join('')}</ul>
+      ${buttonHtml(APP_URL + '/#feed', 'Open the Feed')}
+      <p style="font-size:12px;color:#8c7b5e">${off}</p>
+    `),
+    text: `Hello ${username},\n\n${hearts.map(h => `- ${h.from} hearted your rating of ${h.title}${h.artist ? ' by ' + h.artist : ''}`).join('\n')}\n\nOpen the Feed: ${APP_URL}/#feed\n\n${off}`,
+  });
+}
+
+module.exports = { sendHeartDigest, isConfigured, sendEmail, sendTestEmail, sendInvitation, sendPasswordReset, APP_URL };

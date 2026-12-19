@@ -24,7 +24,11 @@ module.exports = {
       // Resend (shared with the family-tree app — same account, same domain)
       RESEND_API_KEY: 're_YOUR_KEY_FROM_FAMILY_TREE',
       EMAIL_FROM:     'Spin Next <noreply@sweetsmilingsoul.com>',
-      APP_BASE_URL:   'https://spin.sweetsmilingsoul.com'
+      APP_BASE_URL:   'https://spin.sweetsmilingsoul.com',
+
+      // Daily heart summary email (optional; these are the defaults)
+      DIGEST_HOUR: 18,
+      DIGEST_TZ: 'Australia/Melbourne'
     }
   }]
 };

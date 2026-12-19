@@ -12,6 +12,7 @@ const crypto = require('crypto');
 
 const db_module = require('./db');
 const emailHelper = require('./email');
+const digest = require('./digest');
 
 const app = express();
 const PORT = process.env.PORT || 3003;
@@ -79,15 +80,16 @@ app.get('/api/me', requireAuth, async (req, res) => {
   const db = await db_module.getDb();
   const user = db_module.getUserById(db, req.user.userId);
   if (!user) return res.status(404).json({ error: 'Not found' });
-  res.json({ id: user.id, username: user.username, email: user.email, role: user.role, shareNotes: user.share_notes !== 0 });
+  res.json({ id: user.id, username: user.username, email: user.email, role: user.role, shareNotes: user.share_notes !== 0, heartEmails: user.heart_emails !== 0 });
 });
 
 app.put('/api/me', requireAuth, async (req, res) => {
-  const { shareNotes } = req.body || {};
-  if (typeof shareNotes !== 'boolean') return res.status(400).json({ error: 'shareNotes must be true or false' });
+  const { shareNotes, heartEmails } = req.body || {};
+  if (typeof shareNotes !== 'boolean' && typeof heartEmails !== 'boolean') return res.status(400).json({ error: 'Nothing to update' });
   const db = await db_module.getDb();
-  db_module.setShareNotes(db, req.user.userId, shareNotes);
-  res.json({ ok: true, shareNotes });
+  if (typeof shareNotes === 'boolean') db_module.setShareNotes(db, req.user.userId, shareNotes);
+  if (typeof heartEmails === 'boolean') db_module.setHeartEmails(db, req.user.userId, heartEmails);
+  res.json({ ok: true });
 });
 
 // ── Feed + profiles (everyone signed in can see everyone's ratings) ───────
@@ -114,6 +116,18 @@ async function heartRoute(req, res) {
 }
 app.put('/api/hearts/:username/:albumId', requireAuth, heartRoute);
 app.delete('/api/hearts/:username/:albumId', requireAuth, heartRoute);
+
+// New hearts on my ratings: the count for the badge, and the list (which marks them as seen)
+app.get('/api/notifications', requireAuth, async (req, res) => {
+  const db = await db_module.getDb();
+  res.json({ unseen: db_module.countUnseenHearts(db, req.user.userId) });
+});
+app.post('/api/notifications/open', requireAuth, async (req, res) => {
+  const db = await db_module.getDb();
+  res.json(db_module.openHeartNotifications(db, req.user.userId).map(h => ({
+    user: h.username, id: h.album_id, at: h.created_at.replace(' ', 'T') + 'Z', isNew: !h.seen,
+  })));
+});
 
 app.get('/api/feed', requireAuth, async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 1), 200);
@@ -465,5 +479,6 @@ app.get('*', (req, res) => {
 db_module.getDb().then(() => {
   app.listen(PORT, () => {
     console.log(`\n💿 Spin Next running at http://localhost:${PORT}\n`);
+    digest.start();
   });
 });

@@ -76,6 +76,7 @@ function initSchema(db) {
       created_at TEXT DEFAULT (datetime('now')),
       PRIMARY KEY (rater_id, album_id, user_id)
     );
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS password_resets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -87,7 +88,14 @@ function initSchema(db) {
   `);
 
   // Migrations
-  try { db.run('ALTER TABLE users ADD COLUMN share_notes INTEGER DEFAULT 1'); } catch (_) { /* already there */ }
+  for (const col of [
+    'ALTER TABLE users ADD COLUMN share_notes INTEGER DEFAULT 1',
+    'ALTER TABLE users ADD COLUMN heart_emails INTEGER DEFAULT 1',
+    'ALTER TABLE hearts ADD COLUMN seen INTEGER DEFAULT 0',
+    'ALTER TABLE hearts ADD COLUMN emailed INTEGER DEFAULT 0',
+  ]) {
+    try { db.run(col); } catch (_) { /* already there */ }
+  }
 
   // Default admin if no users exist
   const rows = db.exec('SELECT COUNT(*) AS c FROM users');
@@ -220,6 +228,46 @@ function getHearts(db, viewerId) {
     .map(h => [h.rater_id + ':' + h.album_id, { hearts: h.n, hearted: !!h.mine }]));
 }
 
+// ── Telling people about their hearts ──────────────────────────────────────
+
+function countUnseenHearts(db, raterId) {
+  return queryOne(db, 'SELECT COUNT(*) AS n FROM hearts WHERE rater_id = ? AND seen = 0', [raterId]).n;
+}
+// Everything new plus the few most recent, then marks it all as seen
+function openHeartNotifications(db, raterId) {
+  const rows = queryAll(db,
+    `SELECT h.album_id, h.created_at, h.seen, u.username FROM hearts h JOIN users u ON u.id = h.user_id
+     WHERE h.rater_id = ? ORDER BY h.created_at DESC, h.rowid DESC`, [raterId]);
+  if (rows.some(h => !h.seen)) {
+    db.run('UPDATE hearts SET seen = 1 WHERE rater_id = ?', [raterId]);
+    persist(db);
+  }
+  return rows.filter((h, i) => !h.seen || i < 5);
+}
+function getUnemailedHearts(db) {
+  return queryAll(db,
+    `SELECT h.rater_id, h.album_id, h.user_id, u.username FROM hearts h JOIN users u ON u.id = h.user_id
+     WHERE h.emailed = 0 ORDER BY h.created_at, h.rowid`);
+}
+function markHeartsEmailed(db, hearts) {
+  for (const h of hearts) {
+    db.run('UPDATE hearts SET emailed = 1 WHERE rater_id = ? AND album_id = ? AND user_id = ?', [h.rater_id, h.album_id, h.user_id]);
+  }
+  persist(db);
+}
+function setHeartEmails(db, userId, on) {
+  db.run('UPDATE users SET heart_emails = ? WHERE id = ?', [on ? 1 : 0, userId]);
+  persist(db);
+}
+function getMeta(db, key) {
+  const row = queryOne(db, 'SELECT value FROM meta WHERE key = ?', [key]);
+  return row ? row.value : null;
+}
+function setMeta(db, key, value) {
+  db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
+  persist(db);
+}
+
 function setShareNotes(db, userId, on) {
   db.run('UPDATE users SET share_notes = ? WHERE id = ?', [on ? 1 : 0, userId]);
   persist(db);
@@ -317,6 +365,8 @@ module.exports = {
   getUserByUsername, getUserByEmail, getUserById, getAllUsers,
   createUser, updateUser, updatePassword, deleteUser,
   getState, setState, mergeState, getAllUserStates, setShareNotes, setHeart, getHearts,
+  countUnseenHearts, openHeartNotifications, getUnemailedHearts, markHeartsEmailed, setHeartEmails,
+  getMeta, setMeta,
   createInvitation, getInvitationByTokenHash, getPendingInvitationByEmail,
   getAllPendingInvitations, markInvitationAccepted, deleteInvitation,
   createOpenInvitation, getOpenInvitationByTokenHash, getActiveOpenInvitations,

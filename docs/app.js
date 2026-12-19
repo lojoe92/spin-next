@@ -915,14 +915,33 @@
       '<span class="pmeta">last: ' + esc(last) + '</span></button>';
   }
 
+  // Badge on the Feed tab: hearts I haven't seen yet
+  async function checkHearts() {
+    if (!_onHostedWeb || document.visibilityState !== 'visible') return;
+    try {
+      const r = await apiFetch('/api/notifications'); if (!r || !r.ok) return;
+      setHeartDot((await r.json()).unseen);
+    } catch (e) {}
+  }
+  function setHeartDot(n) { $('heartDot').hidden = !n; $('heartDot').textContent = n || ''; $('heartDot').setAttribute('aria-label', n + ' new hearts'); }
+  function notificationsHtml(list) {
+    if (!list.length) return '';
+    return '<h2 style="font-size:22px;margin-bottom:4px">Hearts for you</h2><ul class="notifs">' + list.map(h => {
+      const a = byId.get(h.id);
+      return '<li' + (h.isNew ? ' class="new"' : '') + '>' + HEART + '<span>' + userLink(h.user) + ' hearted your rating of <b>' + esc(a ? a.title : 'an album') + '</b> <span class="muted">' + esc(ago(h)) + '</span></span></li>';
+    }).join('') + '</ul>';
+  }
   async function renderFeed() {
     const el = $('feed');
     el.innerHTML = '<p class="muted">Loading…</p>';
-    const [fr, pr] = await Promise.all([apiFetch('/api/feed?limit=80'), apiFetch('/api/people')]);
+    const [fr, pr] = await Promise.all([apiFetch('/api/feed?limit=80'), apiFetch('/api/people')]).catch(() => []);
     if (!fr || !fr.ok || !pr || !pr.ok) { el.innerHTML = '<div class="status warn">Couldn’t load the feed. Check your connection and try again.</div>'; return; }
     const [items, people] = await Promise.all([fr.json(), pr.json()]);
     loadOthers();
-    el.innerHTML = '<h2 style="font-size:22px;margin-bottom:8px">People</h2>' +
+    // Only marked as seen once the rest has loaded, so a failed load can't swallow them
+    let notifs = [];
+    try { const nr = await apiFetch('/api/notifications/open', { method: 'POST' }); if (nr && nr.ok) { notifs = await nr.json(); setHeartDot(0); } } catch (e) {}
+    el.innerHTML = notificationsHtml(notifs) + '<h2 style="font-size:22px;margin-bottom:8px">People</h2>' +
       '<div class="people">' + people.map(personCard).join('') + '</div>' +
       '<h2 style="font-size:22px;margin:22px 0 4px">What everyone’s rating</h2>' +
       '<p class="muted" style="margin:0 0 6px">Newest first. Tap a name to see everything they’ve rated.</p>' +
@@ -1024,7 +1043,11 @@
     const u = e.target.closest('.others [data-user]'); if (!u) return;
     e.preventDefault(); show('feed'); renderProfile(u.dataset.user); window.scrollTo(0, 0);
   });
-  if (_onHostedWeb) { $('tab-feed').hidden = false; loadOthers(); }
+  if (_onHostedWeb) {
+    $('tab-feed').hidden = false; loadOthers(); checkHearts();
+    setInterval(checkHearts, 2 * 60 * 1000);
+    document.addEventListener('visibilitychange', checkHearts);
+  }
   document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) show(b.dataset.view); });
 
   // Logo: back to the start — the album you're listening to, or the questions
@@ -1064,6 +1087,7 @@
           <div style="padding:10px 0;font-weight:600">${(localStorage.getItem('sn_username') || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>
         </div>
         <label class="switch" style="margin-bottom:6px"><input type="checkbox" id="shareNotes" checked> Show my notes, standout tracks, listening setup and place to other users in the Feed</label>
+        <label class="switch" style="margin-bottom:6px"><input type="checkbox" id="heartEmails" checked> Email me a daily summary when someone hearts my ratings</label>
         <div class="actions" style="display:flex;gap:10px;flex-wrap:wrap">
           <button type="button" id="btnChangePw" class="btn">Change password</button>
           ${localStorage.getItem('sn_role') === 'admin' ? '<a href="/admin.html" class="btn">Manage users</a>' : ''}
@@ -1102,7 +1126,13 @@
         $('pwChange').hidden = true; $('pwCur').value = ''; $('pwNew').value = '';
         setStatus('Password updated', 'ok');
       };
-      apiFetch('/api/me').then(r => r && r.ok ? r.json() : null).then(m => { if (m) $('shareNotes').checked = m.shareNotes !== false; }).catch(() => {});
+      apiFetch('/api/me').then(r => r && r.ok ? r.json() : null).then(m => { if (m) { $('shareNotes').checked = m.shareNotes !== false; $('heartEmails').checked = m.heartEmails !== false; } }).catch(() => {});
+      $('heartEmails').onchange = async e => {
+        const on = e.target.checked;
+        const r = await apiFetch('/api/me', { method: 'PUT', body: JSON.stringify({ heartEmails: on }) }).catch(() => null);
+        if (!r || !r.ok) { e.target.checked = !on; setStatus('Couldn’t save that setting. Try again.', 'warn'); return; }
+        setStatus(on ? 'You’ll get an email on days when someone hearts your ratings.' : 'No more heart emails. You’ll still see hearts in the Feed.', 'ok');
+      };
       $('shareNotes').onchange = async e => {
         const on = e.target.checked;
         const r = await apiFetch('/api/me', { method: 'PUT', body: JSON.stringify({ shareNotes: on }) }).catch(() => null);
@@ -1141,6 +1171,7 @@
       syncAll().then(render).catch(() => {});
     });
   }
+  if (_onHostedWeb && location.hash === '#feed') { history.replaceState(null, '', location.pathname); show('feed'); }   // link from the email
   if (ENV === 'web' && 'serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
