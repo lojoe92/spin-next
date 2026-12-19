@@ -178,7 +178,7 @@
         if (localPending.has(id)) continue;  // local unsynced edit wins
         const cur = S.ratings[id];
         if (!cur || cur.r !== sr.r) n++;
-        S.ratings[id] = { r: sr.r, d: sr.d || '', n: sr.n || '', t: sr.t || '', s: 1 };
+        S.ratings[id] = { r: sr.r, d: sr.d || '', n: sr.n || '', t: sr.t || '', g: sr.g || '', gd: sr.gd || '', p: sr.p || '', s: 1 };
       }
     }
     if (Array.isArray(server.skipped)) {
@@ -209,13 +209,15 @@
       ratings: S.ratings, skipped: S.skipped, history: S.history, prefs: S.prefs,
       now: S.now, nowSince: S.nowSince, draft: S.draft || null,
     };
+    const sent = pending().map(id => [id, S.ratings[id]]);
     let r;
     try { r = await apiFetch('/api/state', Object.assign({ method: 'PUT', body: JSON.stringify(payload) }, opts || {})); }
     catch (e) { throw new Error('You seem to be offline.'); }
     if (!r || !r.ok) throw new Error('The server didn’t accept it (HTTP ' + (r ? r.status : '?') + ').');
     let up = 0;
-    for (const id of Object.keys(S.ratings)) {
-      if (S.ratings[id] && !S.ratings[id].s) { S.ratings[id].s = 1; up++; }
+    // Only what was in this request: a rating edited while it was in flight is still unsent
+    for (const [id, obj] of sent) {
+      if (S.ratings[id] === obj) { obj.s = 1; up++; }
     }
     if (up) lsSet(S);
     return up;
@@ -464,7 +466,7 @@
   function ensureDraft(a) {
     if (!draft || draft.id !== a.id) {
       const r = ratingOf(a) || {};
-      draft = (S.draft && S.draft.id === a.id) ? Object.assign({}, S.draft) : { id: a.id, t: r.t || '', n: r.n || '' };
+      draft = (S.draft && S.draft.id === a.id) ? Object.assign({}, S.draft) : { id: a.id, t: r.t || '', n: r.n || '', g: r.g || '', gd: r.gd || '', p: r.p || '' };
     }
     return draft;
   }
@@ -481,6 +483,32 @@
     if (r.n) parts.push(r.n);
     return parts.join('\n');
   }
+
+  // ---------- how and where you listened (optional, hosted only) ----------
+  const GEAR = ['AirPods', 'Bluetooth headphones', 'Wired headphones', 'In-ears', 'Loudspeaker setup', 'Bluetooth speaker', 'Soundbar or TV', 'Car stereo', 'Phone or laptop speaker', 'Other'];
+  const PLACES = ['Home', 'Listening room', 'Theater', 'Car', 'Work', 'Travelling'];
+  function listenText(r) {
+    return [[r.g, r.gd].filter(Boolean).join(' – '), r.p].filter(Boolean).join(' · ');
+  }
+  // Suggest what you've typed before, so a setup only has to be described once
+  function usedBefore(key) { return Object.values(S.ratings).map(r => r && r[key]).filter(Boolean); }
+  function listenFieldsHtml(v) {
+    if (!_onHostedWeb) return '';
+    const opts = list => Array.from(new Set(list)).map(x => '<option value="' + esc(x) + '"></option>').join('');
+    return '<fieldset class="listen"><legend>How did you listen? <span class="muted">Optional</span></legend>' +
+      '<div class="field"><label for="lGear">Headphones or speakers</label><select id="lGear"><option value="">Not set</option>' +
+        GEAR.map(g => '<option' + (v.g === g ? ' selected' : '') + '>' + esc(g) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label for="lDetail">Setup details</label><input id="lDetail" type="text" maxlength="200" autocomplete="off" list="lDetails" placeholder="Turntable, amp, speakers, phone…" value="' + esc(v.gd || '') + '"><datalist id="lDetails">' + opts(usedBefore('gd')) + '</datalist></div>' +
+      '<div class="field"><label for="lPlace">Where were you?</label><input id="lPlace" type="text" maxlength="100" autocomplete="off" list="lPlaces" placeholder="Home, listening room…" value="' + esc(v.p || '') + '"><datalist id="lPlaces">' + opts(usedBefore('p').concat(PLACES)) + '</datalist></div>' +
+      '</fieldset>';
+  }
+  function wireListen(onChange) {
+    if (!$('lGear')) return;
+    $('lGear').onchange = e => onChange('g', e.target.value);
+    $('lDetail').oninput = e => onChange('gd', e.target.value);
+    $('lPlace').oninput = e => onChange('p', e.target.value);
+  }
+
   function renderNow() {
     const el = $('now');
     if (!S.now && justSaved) { renderSaved(el); return; }
@@ -501,7 +529,7 @@
         '<div class="field"><label for="nTracks">Standout tracks</label><input id="nTracks" type="text" autocomplete="off" placeholder="Songs that grabbed you"></div>' +
         '<div class="field"><label for="nNotes">What did you like or dislike?</label><textarea id="nNotes" rows="4" placeholder="The sound, the songs, the moments that stuck with you…"></textarea>' +
         (native && native.dictate ? '<button class="btn" type="button" id="dictateBtn">Dictate a voice note</button>' : '<span class="note">To dictate, tap the microphone on your phone’s keyboard (on a Mac, press the dictation key).</span>') +
-        '</div></div>' +
+        '</div>' + listenFieldsHtml(ensureDraft(a)) + '</div>' +
       '<button class="btn primary big" id="saveRating"' + (chosen == null ? ' disabled' : '') + '>Save ' + (chosen == null ? 'rating' : fmtR(chosen) + ' / 5') + '</button>' +
       '<div class="row"><button class="btn" id="skipBtn">Didn’t finish – skip it</button><button class="btn" id="dropBtn">Put it back</button></div>' +
       '</div></div>';
@@ -509,6 +537,7 @@
     $('nTracks').value = d.t; $('nNotes').value = d.n;
     $('nTracks').oninput = e => { draft.t = e.target.value; saveDraft(); };
     $('nNotes').oninput = e => { draft.n = e.target.value; saveDraft(); };
+    wireListen((k, val) => { draft[k] = val; saveDraft(); });
     const db = $('dictateBtn'); if (db) db.onclick = () => native.dictate();
     el.querySelector('.scale').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
@@ -525,7 +554,7 @@
     if (r == null) return;
     try {
       const d = draft && draft.id === id ? draft : { t: '', n: '' };
-      S.ratings[id] = { r, d: today(), s: 0, t: (d.t || '').trim(), n: (d.n || '').trim() };
+      S.ratings[id] = { r, d: today(), s: 0, t: (d.t || '').trim(), n: (d.n || '').trim(), g: d.g || '', gd: (d.gd || '').trim(), p: (d.p || '').trim() };
       draft = null; S.draft = null;
       S.now = null; chosen = null; persist();
       justSaved = { id, sync: configured() ? (inArtifact ? 'link' : 'sending') : 'none', msg: '' };
@@ -535,7 +564,10 @@
       if (justSaved.sync === 'sending') {
         try { await pushRating(id); if (justSaved && justSaved.id === id) justSaved.sync = 'done'; }
         catch (e) { if (justSaved && justSaved.id === id) { justSaved.sync = 'failed'; justSaved.msg = e.message; } }
-        if (justSaved && justSaved.id === id) renderNow();
+        if (justSaved && justSaved.id === id) {
+          // Hosted: only swap the status line, so someone already filling in the setup isn't interrupted
+          if (_onHostedWeb && $('saveStatus')) $('saveStatus').innerHTML = savedStatusHtml(); else renderNow();
+        }
         renderHeader(); renderLog();
       }
     } catch (e) {
@@ -543,14 +575,34 @@
     }
   }
 
+  function savedStatusHtml() {
+    return justSaved.sync === 'done' ? '<div class="status ok">Saved to your account.</div>'
+      : justSaved.sync === 'sending' ? '<div class="status">Saving to your account…</div>'
+      : '<div class="status warn">Saved on this device, but it hasn’t reached the server yet: ' + esc(justSaved.msg) + ' It will be sent automatically when you’re back online.</div>';
+  }
+  // Setup or place added after the rating was saved
+  function editSaved(id, key, val) {
+    S.ratings[id] = Object.assign({}, S.ratings[id], { [key]: val, s: 0 });
+    lsSet(S);
+    const status = sync => {
+      if (!justSaved || justSaved.id !== id) return;
+      justSaved.sync = sync; const box = $('saveStatus'); if (box) box.innerHTML = savedStatusHtml();
+    };
+    status('sending');
+    clearTimeout(editSaved.t);
+    editSaved.t = setTimeout(async () => {
+      try { await pushRating(id); status(S.ratings[id].s ? 'done' : 'sending'); }
+      catch (e) { if (justSaved) justSaved.msg = e.message; status('failed'); }
+      renderHeader(); renderLog();
+    }, 600);
+  }
+
   function renderSaved(el) {
     const a = byId.get(justSaved.id), r = S.ratings[a.id];
     $('ask').hidden = true; el.hidden = false;
     let sync = '';
     if (_onHostedWeb) {
-      sync = justSaved.sync === 'done' ? '<div class="status ok">Saved to your account.</div>'
-        : justSaved.sync === 'sending' ? '<div class="status">Saving to your account…</div>'
-        : '<div class="status warn">Saved on this device, but it hasn’t reached the server yet: ' + esc(justSaved.msg) + ' It will be sent automatically when you’re back online.</div>';
+      sync = '<div id="saveStatus">' + savedStatusHtml() + '</div>';
     }
     else if (justSaved.sync === 'none') sync = '<div class="status warn">Saved in the app only. Add your sheet link in Settings to record it in the spreadsheet. <button class="linkbtn" id="goSettings">Open Settings</button></div>';
     else if (justSaved.sync === 'link') sync = r.s
@@ -564,9 +616,10 @@
       recordTop(a, false) +
       '<div class="saved-score"><span class="mono">' + fmtR(r.r) + '</span><span class="muted">/ 5</span></div>' +
       (notesText(r) ? '<p class="notes-out">' + esc(notesText(r)) + '</p>' : '') +
-      sync +
+      listenFieldsHtml(r) + sync +
       '<button class="btn big" id="nextBtn">Pick my next album</button></div>';
     $('nextBtn').onclick = () => { justSaved = null; renderNow(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    const savedId = a.id; wireListen((k, val) => editSaved(savedId, k, val));
     const gs = $('goSettings'); if (gs) gs.onclick = () => show('settings');
   }
 
@@ -603,6 +656,7 @@
     logDecade = logDecade === d ? null : d;
     renderLog();
   });
+  function listenLine(x) { const l = listenText(x); return l ? '<em class="muted">Listened: ' + esc(l) + '</em>' : ''; }
   function itemHtml(a, note) {
     const r = ratingOf(a);
     const acts = [];
@@ -610,7 +664,7 @@
     else acts.push('<button class="linkbtn" data-listen="' + a.id + '">Re-rate</button>');
     acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>');
     if (r && !r.s && configured() && inArtifact) acts.push('<a href="' + esc(rateUrl(a, r, true)) + '" target="_blank" rel="noopener" data-sync="' + a.id + '">Write to sheet ↗</a>');
-    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + othersHtml(a) + '</div>' +
+    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + (r ? listenLine(r) : '') + othersHtml(a) + '</div>' +
       '<div class="r">' + (r ? fmtR(r.r) + '<span class="muted">/5</span>' + (r.s ? '' : '<div class="eyebrow" style="color:var(--warn)">' + (_onHostedWeb ? 'not saved yet' : 'not in sheet') + '</div>') : '<span class="muted">—</span>') + '</div>' +
       '<div class="acts">' + acts.join('') + '</div></div>';
   }
@@ -809,7 +863,7 @@
   function notesBlock(x, shared) {
     if (shared === false) return '<em class="muted">Notes private</em>';
     const parts = (x.t ? '<em>Standouts: ' + esc(x.t) + '</em>' : '') + (x.n ? '<em>' + esc(x.n) + '</em>' : '');
-    return parts || '<em class="muted">No notes</em>';
+    return (parts || '<em class="muted">No notes</em>') + listenLine(x);
   }
   function feedItemHtml(x, opts) {
     const a = byId.get(x.id); if (!a) return '';
@@ -984,7 +1038,7 @@
           <label>Signed in as</label>
           <div style="padding:10px 0;font-weight:600">${(localStorage.getItem('sn_username') || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>
         </div>
-        <label class="switch" style="margin-bottom:6px"><input type="checkbox" id="shareNotes" checked> Show my notes and standout tracks to other users in the Feed</label>
+        <label class="switch" style="margin-bottom:6px"><input type="checkbox" id="shareNotes" checked> Show my notes, standout tracks, listening setup and place to other users in the Feed</label>
         <div class="actions" style="display:flex;gap:10px;flex-wrap:wrap">
           <button type="button" id="btnChangePw" class="btn">Change password</button>
           ${localStorage.getItem('sn_role') === 'admin' ? '<a href="/admin.html" class="btn">Manage users</a>' : ''}
@@ -1028,7 +1082,7 @@
         const on = e.target.checked;
         const r = await apiFetch('/api/me', { method: 'PUT', body: JSON.stringify({ shareNotes: on }) }).catch(() => null);
         if (!r || !r.ok) { e.target.checked = !on; setStatus('Couldn’t save that setting. Try again.', 'warn'); return; }
-        setStatus(on ? 'Your notes are visible to other users.' : 'Your notes are now private. Others see only your ratings.', 'ok');
+        setStatus(on ? 'Your notes, setup and place are visible to other users.' : 'Your notes, setup and place are now private. Others see only your ratings.', 'ok');
       };
     }
     const envNote = $('envNote');

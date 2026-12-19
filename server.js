@@ -92,9 +92,9 @@ app.put('/api/me', requireAuth, async (req, res) => {
 
 // ── Feed + profiles (everyone signed in can see everyone's ratings) ───────
 
-// A rating as other people see it: notes and standout tracks only if that user shares them
+// A rating as other people see it: notes, standout tracks, setup and place only if that user shares them
 function publicRating(id, r, shareNotes) {
-  return { id: Number(id), r: r.r, d: r.d || '', at: r.at || '', ...(shareNotes ? { n: r.n || '', t: r.t || '' } : {}) };
+  return { id: Number(id), r: r.r, d: r.d || '', at: r.at || '', ...(shareNotes ? { n: r.n || '', t: r.t || '', g: r.g || '', gd: r.gd || '', p: r.p || '' } : {}) };
 }
 const sortKey = x => x.at || (x.d ? x.d + 'T00:00:00.000Z' : '');
 

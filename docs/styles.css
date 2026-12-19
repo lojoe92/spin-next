@@ -233,3 +233,9 @@ code { font: 13px var(--mono); background: var(--sleeve); border: 1px solid var(
 /* inside list rows, beat ".item .t span" so stars stay gold and on one line */
 .item .t .stars { display: block; color: var(--label); font-size: 14px; }
 .item .t .stars .off { display: inline; color: var(--line); font-size: inherit; }
+
+/* how and where you listened */
+.listen { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; min-width: 0; }
+.listen legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
+.listen legend .muted { font-weight: 400; }
+.field select { font: inherit; color: inherit; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--sleeve); width: 100%; min-width: 0; }

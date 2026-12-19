@@ -160,6 +160,9 @@ function mergeState(cur, inc) {
   const now = new Date().toISOString();
   for (const [id, r] of Object.entries(inc.ratings || {})) {
     if (!r) continue;
+    // Devices send every rating they hold; s === 1 means "unchanged since the last sync",
+    // so it must not overwrite an edit made meanwhile on another device.
+    if (ratings[id] && r.s === 1) continue;
     const old = ratings[id] || {};
     // Stamp the exact time a rating is first saved or changed (drives the feed)
     const changed = !ratings[id] || old.r !== r.r || (r.n && r.n !== old.n) || (r.t && r.t !== old.t);
