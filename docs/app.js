@@ -211,6 +211,10 @@
     const localPending = new Set(pending());
     let n = 0;
     if (server.ratings) {
+      // Synced ratings the server no longer has were removed there: drop this device's copy
+      for (const id of Object.keys(S.ratings)) {
+        if (S.ratings[id] && S.ratings[id].s === 1 && !server.ratings[id] && !localPending.has(Number(id))) { delete S.ratings[id]; n++; }
+      }
       for (const [idStr, sr] of Object.entries(server.ratings)) {
         const id = Number(idStr);
         if (localPending.has(id)) continue;  // local unsynced edit wins

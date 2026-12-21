@@ -207,7 +207,8 @@ function mergeState(cur, inc) {
     if (!r) continue;
     // Devices send every rating they hold; s === 1 means "unchanged since the last sync",
     // so it must not overwrite an edit made meanwhile on another device.
-    if (ratings[id] && r.s === 1) continue;
+    // A synced rating the server no longer has was deleted here, so don't bring it back.
+    if (r.s === 1) continue;
     const old = ratings[id] || {};
     // Stamp the exact time a rating is first saved or changed (drives the feed)
     const changed = !ratings[id] || old.r !== r.r || (r.n && r.n !== old.n) || (r.t && r.t !== old.t);
