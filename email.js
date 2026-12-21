@@ -117,4 +117,33 @@ async function sendHeartDigest({ to, username, hearts }) {
   });
 }
 
-module.exports = { sendHeartDigest, isConfigured, sendEmail, sendTestEmail, sendInvitation, sendPasswordReset, APP_URL };
+async function sendLoginLink({ to, username, token }) {
+  const link = `${APP_URL}/email-login.html?token=${encodeURIComponent(token)}`;
+  return sendEmail({
+    to,
+    subject: 'Your Spin Next sign-in link',
+    html: wrapInLayout(`
+      <p>Hello ${escHtml(username)},</p>
+      <p>Here's your link to sign in to Spin Next. After signing in you can set a new password if you like.</p>
+      ${buttonHtml(link, 'Sign in to Spin Next')}
+      <p style="font-size:12px;color:#8c7b5e">The link works once and expires in 30 minutes. If you didn't ask for it, ignore this email.</p>
+    `),
+  });
+}
+
+async function sendSignupLink({ to, token }) {
+  const link = `${APP_URL}/accept-invite.html?token=${encodeURIComponent(token)}`;
+  return sendEmail({
+    to,
+    subject: 'Finish setting up your Spin Next account',
+    html: wrapInLayout(`
+      <p>Hello,</p>
+      <p>Someone (hopefully you) asked to join Spin Next with this email address: a tracker for the <em>1001 Albums You Must Hear Before You Die</em> list, with ratings, notes and a feed of what everyone's listening to.</p>
+      <p>Pick a username and password to finish:</p>
+      ${buttonHtml(link, 'Create my account')}
+      <p style="font-size:12px;color:#8c7b5e">The link expires in 24 hours. If you didn't ask for this, ignore this email and no account is created.</p>
+    `),
+  });
+}
+
+module.exports = { sendLoginLink, sendSignupLink, sendHeartDigest, isConfigured, sendEmail, sendTestEmail, sendInvitation, sendPasswordReset, APP_URL };

@@ -1,0 +1,37 @@
+{
+  "headphones": [
+    "Apple AirPods Pro 2", "Apple AirPods 4", "Apple AirPods Max", "Sony WH-1000XM5", "Sony WH-1000XM4", "Sony WF-1000XM5",
+    "Bose QuietComfort Ultra Headphones", "Bose QuietComfort 45", "Bose QuietComfort Ultra Earbuds", "Sennheiser HD 600", "Sennheiser HD 650",
+    "Sennheiser HD 660S2", "Sennheiser HD 800 S", "Sennheiser Momentum 4 Wireless", "Sennheiser HD 560S", "Beyerdynamic DT 770 Pro",
+    "Beyerdynamic DT 990 Pro", "Beyerdynamic DT 1990 Pro", "Audio-Technica ATH-M50x", "Audio-Technica ATH-M40x", "Audio-Technica ATH-R70x",
+    "AKG K371", "AKG K702", "Grado SR80x", "Grado SR325x", "HiFiMAN Sundara", "HiFiMAN Edition XS", "HiFiMAN Ananda",
+    "Focal Clear MG", "Focal Bathys", "Bowers & Wilkins Px7 S2e", "Bowers & Wilkins Px8", "Shure SRH840A", "Shure Aonic 50",
+    "Philips Fidelio X2HR", "Samsung Galaxy Buds3 Pro", "Google Pixel Buds Pro 2", "Moondrop Blessing 3", "Truthear Hexa", "Sony MDR-7506"
+  ],
+  "speakers": [
+    "KEF LS50 Meta", "KEF LS50 Wireless II", "KEF Q150", "KEF Q350", "KEF LSX II", "Bowers & Wilkins 607 S3", "Bowers & Wilkins 606 S3",
+    "Bowers & Wilkins Zeppelin", "Dali Oberon 1", "Dali Oberon 5", "Dali Spektor 2", "Wharfedale Diamond 12.1", "Wharfedale Linton",
+    "Q Acoustics 3020c", "Q Acoustics 3030i", "Q Acoustics 5020", "ELAC Debut B5.2", "Klipsch R-51PM", "Klipsch The Fives", "Klipsch RP-600M II",
+    "Polk Audio Signature Elite ES15", "Polk Audio Reserve R100", "Edifier R1280DB", "Edifier S2000MKIII", "Audioengine A2+", "Audioengine A5+",
+    "Kanto YU6", "Sonos Era 100", "Sonos Era 300", "Sonos Five", "Bose SoundLink Flex", "JBL Charge 5", "JBL Flip 6", "Marshall Stanmore III",
+    "Marshall Acton III", "Bang & Olufsen Beosound A1", "Genelec 8020D", "Yamaha HS5", "Adam Audio T5V", "Monitor Audio Bronze 50", "Triangle Borea BR03"
+  ],
+  "amp": [
+    "Cambridge Audio CXA61", "Cambridge Audio CXA81", "Cambridge Audio AXA35", "Marantz PM6007", "Marantz PM7000N", "Marantz Model 40n",
+    "Yamaha A-S301", "Yamaha A-S501", "Yamaha A-S801", "Yamaha R-N600A", "NAD C 316BEE V2", "NAD C 338", "NAD C 3050", "Rega io", "Rega Brio",
+    "Denon PMA-600NE", "Denon PMA-900HNE", "Onkyo A-9110", "Arcam A5", "Rotel A11 Tribute", "WiiM Amp", "Fosi Audio V3", "Topping DX3 Pro+",
+    "Schiit Magni", "Schiit Asgard 3", "FiiO K7", "iFi Zen DAC 3", "Technics SU-G700M2"
+  ],
+  "turntable": [
+    "Rega Planar 1", "Rega Planar 2", "Rega Planar 3", "Pro-Ject Debut Carbon EVO", "Pro-Ject T1", "Pro-Ject Primary E", "Audio-Technica AT-LP60X",
+    "Audio-Technica AT-LP120XUSB", "Audio-Technica AT-LPW40WN", "Audio-Technica AT-LP70X", "Technics SL-1500C", "Technics SL-1200MK7",
+    "Technics SL-1210GR", "Denon DP-300F", "Denon DP-400", "Fluance RT81", "Fluance RT85", "Victrola Stream Carbon", "Sony PS-LX310BT", "Thorens TD 202",
+    "Ortofon 2M Red", "Ortofon 2M Blue", "Audio-Technica VM95E", "Rega Fono Mini A2D"
+  ],
+  "source": [
+    "Spotify", "Apple Music", "Tidal", "Qobuz", "YouTube Music", "Amazon Music", "WiiM Pro", "WiiM Ultra", "Bluesound Node",
+    "Cambridge Audio MXN10", "Apple iPhone", "Google Pixel", "Apple MacBook", "FiiO BTR5", "FiiO M11S", "Sony NW-A306", "Marantz CD6007",
+    "Yamaha CD-S303", "Cambridge Audio CXC", "Chord Mojo 2"
+  ],
+  "other": []
+}

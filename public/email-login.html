@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spin Next — Signing in</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f4efe6; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { background: #fff; border: 1px solid #e4dccd; border-radius: 10px; padding: 40px 36px; width: 100%; max-width: 380px; box-shadow: 0 4px 24px rgba(0,0,0,0.06); text-align: center; }
+    .crest { font-size: 44px; margin-bottom: 8px; }
+    h1 { font-size: 22px; color: #2a221a; margin-bottom: 4px; font-weight: 700; }
+    .subtitle { color: #8c7b5e; font-size: 13px; margin-bottom: 28px; }
+    label { display: block; text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #8c7b5e; margin-bottom: 6px; font-weight: 600; }
+    input { width: 100%; padding: 10px 14px; border: 1px solid #c8b89a; border-radius: 6px; font-size: 15px; font-family: inherit; background: #faf7f0; color: #2a221a; outline: none; transition: border-color 0.15s; }
+    input:focus { border-color: #8c7b5e; }
+    .field { margin-bottom: 16px; }
+    button { width: 100%; padding: 12px; background: #2a221a; color: #fff; border: none; border-radius: 6px; font-size: 15px; font-family: inherit; cursor: pointer; font-weight: 600; margin-top: 8px; transition: background 0.15s; }
+    button:hover { background: #3d3324; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .error { background: #fce8e8; color: #c0392b; border: 1px solid #f0c0c0; border-radius: 6px; padding: 10px 14px; font-size: 13px; margin-bottom: 14px; display: none; text-align: left; }
+    .footer-link { text-align: center; margin-top: 18px; font-size: 13px; }
+    .footer-link a { color: #8c7b5e; text-decoration: none; border-bottom: 1px dotted #c8b89a; }
+    .or { display: flex; align-items: center; gap: 10px; color: #8c7b5e; font-size: 12px; margin: 22px 0 16px; text-transform: uppercase; letter-spacing: .08em; }
+    .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid #e4dccd; }
+    .hint { font-size: 13px; color: #8c7b5e; text-align: left; margin-bottom: 12px; line-height: 1.45; }
+    .ok { background: #e8f5ec; color: #23824f; border: 1px solid #bfe3cb; border-radius: 6px; padding: 10px 14px; font-size: 13px; text-align: left; display: none; margin-top: 10px; }
+    button.secondary { background: #fff; color: #2a221a; border: 1px solid #c8b89a; }
+    button.secondary:hover { background: #faf7f0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="crest">💿</div>
+    <h1>Spin Next</h1>
+    <p class="subtitle" id="subtitle">Signing you in…</p>
+    <div class="error" id="error"></div>
+    <form id="pwForm" style="display:none">
+      <p class="hint">You're signed in as <b id="who"></b>. Set a password so you can also sign in without an email link. This is optional.</p>
+      <div class="field"><label for="pw1">New password (at least 8 characters)</label><input type="password" id="pw1" autocomplete="new-password" minlength="8"></div>
+      <div class="field"><label for="pw2">Confirm password</label><input type="password" id="pw2" autocomplete="new-password" minlength="8"></div>
+      <button type="submit" id="btn">Save password and continue</button>
+      <button type="button" class="secondary" id="skip">Skip for now</button>
+    </form>
+    <p class="footer-link" id="back" style="display:none"><a href="/login.html">Back to sign in</a></p>
+  </div>
+  <script>
+    const token = new URLSearchParams(location.search).get('token');
+    const err = document.getElementById('error'), sub = document.getElementById('subtitle');
+    const fail = t => { sub.textContent = ''; err.textContent = t; err.style.display = 'block'; document.getElementById('back').style.display = 'block'; };
+    let jwtToken = null;
+    (async () => {
+      // Keep the token out of the address bar and history
+      history.replaceState(null, '', location.pathname);
+      if (!token) return fail('This link is missing its code. Request a new one.');
+      try {
+        const res = await fetch('/api/email-link/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+        const data = await res.json();
+        if (!res.ok) return fail(data.error || 'This link didn’t work.');
+        Object.keys(localStorage).filter(k => k.startsWith('sn_')).forEach(k => localStorage.removeItem(k));
+        if (localStorage.getItem('spinnext.owner') !== data.username) localStorage.removeItem('spinnext.v1');
+        localStorage.setItem('spinnext.owner', data.username);
+        localStorage.setItem('sn_token', data.token);
+        localStorage.setItem('sn_username', data.username);
+        localStorage.setItem('sn_role', data.role);
+        jwtToken = data.token;
+        sub.textContent = 'You’re signed in.';
+        document.getElementById('who').textContent = data.username;
+        document.getElementById('pwForm').style.display = 'block';
+      } catch { fail('Network error. Check your connection and open the link again.'); }
+    })();
+    document.getElementById('skip').onclick = () => { location.href = '/'; };
+    document.getElementById('pwForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const p1 = document.getElementById('pw1').value, p2 = document.getElementById('pw2').value;
+      err.style.display = 'none';
+      if (p1.length < 8) { err.textContent = 'Use at least 8 characters.'; err.style.display = 'block'; return; }
+      if (p1 !== p2) { err.textContent = 'The passwords don’t match.'; err.style.display = 'block'; return; }
+      const btn = document.getElementById('btn'); btn.disabled = true; btn.textContent = 'Saving…';
+      const res = await fetch('/api/set-password', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtToken }, body: JSON.stringify({ newPassword: p1 }) }).catch(() => null);
+      if (!res || !res.ok) { const d = res ? await res.json().catch(() => ({})) : {}; err.textContent = d.error || 'Couldn’t save the password.'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Save password and continue'; return; }
+      location.href = '/';
+    });
+  </script>
+</body>
+</html>

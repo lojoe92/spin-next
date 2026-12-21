@@ -258,3 +258,69 @@ button.heart:hover { border-color: #d6336c; color: #d6336c; }
 .notifs svg { flex: none; margin-top: 2px; fill: none; stroke: #d6336c; stroke-width: 2; }
 .notifs .new { background: rgba(214, 51, 108, .08); }
 .notifs .new svg { fill: #d6336c; }
+
+/* small buttons, buy links */
+.btn.small { padding: 7px 12px; font-size: 13px; border-radius: 8px; }
+.buy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.buy .eyebrow { flex-basis: 100%; }
+.pill.edit { background: var(--accent); color: var(--accent-ink); }
+
+/* played and rated: the record out of its sleeve, on the turntable */
+.deck { position: relative; width: 100%; max-width: 360px; aspect-ratio: 340 / 190; margin: 0 auto; }
+.deck .plinth { position: absolute; right: 0; top: 0; width: 56%; height: 100%; border-radius: 12px;
+  background: linear-gradient(160deg, var(--groove-hi), var(--groove)); box-shadow: 0 8px 22px rgba(0,0,0,.25); }
+.deck .platter { position: absolute; left: 50%; top: 50%; width: 76%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(circle, #4a4f5c 0 6%, #2b2f38 7% 100%); box-shadow: inset 0 0 0 2px rgba(255,255,255,.06); }
+.deck .vinyl { position: absolute; width: 40%; aspect-ratio: 1; top: 14.2%; left: 3%; border-radius: 50%; z-index: 1;
+  background: repeating-radial-gradient(circle at 50% 50%, #111318 0 2px, #2c303a 2.6px 3px); box-shadow: 0 3px 10px rgba(0,0,0,.35);
+  animation: vinylOut 1.7s cubic-bezier(.45,.05,.3,1) .25s forwards, spin 1.8s linear 1.95s infinite; }
+.deck .vinyl::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 30deg, transparent 0 20%, rgba(255,255,255,.08) 25%, transparent 30% 70%, rgba(255,255,255,.06) 75%, transparent 80%); }
+.deck .vlabel { position: absolute; inset: 34%; border-radius: 50%; background: var(--hue, var(--label)); box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.deck .vlabel::after { content: ""; position: absolute; inset: 42%; border-radius: 50%; background: #d8dbe2; }
+.deck .sleeve { position: absolute; left: 0; top: 10.5%; width: 44%; aspect-ratio: 1; z-index: 2; border-radius: 4px; overflow: hidden;
+  background: var(--hue, var(--label)); box-shadow: 0 6px 18px rgba(0,0,0,.3); display: grid; place-items: end start; }
+.deck .sleeve-text { padding: 8px; font: 700 13px/1.1 var(--display); text-transform: uppercase; color: #171b26; }
+.deck .sleeve .cover.big { border-radius: 0; box-shadow: none; }
+.deck .arm { position: absolute; right: 7%; top: 8%; width: 6%; height: 62%; transform-origin: 50% 6%; transform: rotate(-28deg);
+  animation: armIn .7s ease 1.85s forwards; z-index: 3; }
+.deck .arm::before { content: ""; position: absolute; left: 50%; top: 0; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #b9bec9; }
+.deck .arm i { position: absolute; left: 50%; top: 5px; width: 3px; height: 100%; margin-left: -1.5px; background: #c9ced8; border-radius: 2px; }
+.deck .arm i::after { content: ""; position: absolute; bottom: -4px; left: -3px; width: 9px; height: 14px; border-radius: 2px; background: #9aa0ad; }
+@keyframes vinylOut { 0% { left: 3%; } 45% { left: 30%; } 100% { left: 52%; } }
+@keyframes armIn { to { transform: rotate(14deg); } }
+.deck.still .vinyl { left: 52%; animation: spin 1.8s linear infinite; }
+.deck.still .arm { transform: rotate(14deg); animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .deck .vinyl, .deck.still .vinyl { left: 52%; animation: none; }
+  .deck .arm { transform: rotate(14deg); animation: none; }
+}
+
+/* rated albums in lists: the record peeks out of the sleeve */
+.item { isolation: isolate; column-gap: 16px; }
+.cover.thumb.played { position: relative; }
+.cover.thumb.played::after { content: ""; position: absolute; top: 3px; right: -8px; width: 38px; height: 38px; border-radius: 50%; z-index: -1;
+  background: radial-gradient(circle, #d8dbe2 0 6%, var(--label) 7% 30%, transparent 31%), repeating-radial-gradient(circle, #111318 0 1.5px, #2c303a 2px 2.4px); }
+.item .t em.listened { opacity: 1; color: var(--muted); }
+.item .t em.listened b { color: var(--ink); font-weight: 600; }
+.gearlink { color: var(--accent); }
+
+/* setups in Settings */
+.setups { display: grid; gap: 12px; }
+.setup { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--sleeve); display: grid; gap: 10px; }
+.setup-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.setup-name { font: 700 18px var(--display); text-transform: uppercase; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; background: none; min-width: 0; flex: 1; }
+.setup-name:hover, .setup-name:focus { border-color: var(--line); }
+.gear-list { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--line); }
+.gear-list li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.gear-list .eyebrow { display: block; margin-bottom: 2px; }
+.addgear { display: grid; gap: 10px; border-top: 1px dashed var(--line); padding-top: 12px; }
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; }
+.suggest .chip { padding: 5px 10px; font-size: 13px; }
+.disclosure { font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* photo + place */
+.memo-edit { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.memo-edit img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.filebtn { justify-self: start; }
+.memo img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 8px; margin-top: 6px; border: 1px solid var(--line); }
+.memo-big { width: 100%; max-height: 360px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }

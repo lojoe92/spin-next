@@ -117,6 +117,44 @@
   const spotify = a => 'https://open.spotify.com/search/' + encodeURIComponent(a.artist + ' ' + a.title);
   const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 
+  // ---------- Amazon links (affiliate tags come from the server's settings) ----------
+  let AMZ_TAGS = {};
+  // The visitor's own Amazon store: time zone first, then browser language
+  const MARKET = (() => {
+    const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+    if (/^Australia\//.test(tz)) return 'com.au';
+    if (/^Europe\/(Berlin|Vienna|Zurich|Busingen)$/.test(tz)) return 'de';
+    if (/^Europe\/(London|Dublin)$/.test(tz)) return 'co.uk';
+    const l = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+    const m = { AU: 'com.au', DE: 'de', AT: 'de', CH: 'de', GB: 'co.uk', IE: 'co.uk', CA: 'ca', FR: 'fr', IT: 'it', ES: 'es', NL: 'nl' }[(l.split('-')[1] || '').toUpperCase()];
+    return m || (/^de/i.test(l) ? 'de' : 'com');
+  })();
+  const amzTag = () => AMZ_TAGS[MARKET] ? 'tag=' + encodeURIComponent(AMZ_TAGS[MARKET]) : '';
+  const amzSearch = q => 'https://www.amazon.' + MARKET + '/s?k=' + encodeURIComponent(q) + (amzTag() ? '&' + amzTag() : '');
+  // A product page when we know the product for this store, otherwise a search for its name
+  const amzGear = g => g.asin && g.market === MARKET ? 'https://www.amazon.' + MARKET + '/dp/' + g.asin + (amzTag() ? '?' + amzTag() : '') : amzSearch(g.name);
+  const amzA = (href, label, cls) => '<a href="' + esc(href) + '" target="_blank" rel="sponsored noopener"' + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</a>';
+  function buyHtml(a, short) {
+    if (!_onHostedWeb) return '';
+    const q = a.artist + ' ' + a.title;
+    if (short) return amzA(amzSearch(q + ' vinyl'), 'Vinyl ↗') + amzA(amzSearch(q + ' CD'), 'CD ↗');
+    return '<div class="buy"><span class="eyebrow">Buy on Amazon</span>' + amzA(amzSearch(q + ' vinyl'), 'Vinyl LP ↗', 'btn small') + amzA(amzSearch(q + ' CD'), 'CD ↗', 'btn small') + '</div>';
+  }
+
+  // ---------- listening setups (hosted only) ----------
+  const KINDS = { headphones: 'Headphones', speakers: 'Speakers', amp: 'Amp or DAC', turntable: 'Turntable or cartridge', source: 'Source or streaming', other: 'Other' };
+  let SETUPS = [], GEARMAP = new Map();
+  async function loadSetups() {
+    if (!_onHostedWeb) return;
+    try {
+      const r = await apiFetch('/api/setups'); if (!r || !r.ok) return;
+      const d = await r.json(); SETUPS = d.setups || []; d.gear.forEach(g => GEARMAP.set(g.id, g));
+    } catch (e) {}
+  }
+  // The items a rating was heard on: spelled out by the server for other people, looked up locally for mine
+  const gearOf = x => x.gear || (x.gi || []).map(id => GEARMAP.get(Number(id))).filter(Boolean);
+  function gearLinks(list) { return list.map(g => amzA(amzGear(g), esc(g.name) + ' ↗', 'gearlink')).join(', '); }
+
   function ratingOf(a) {
     const r = S.ratings[a.id];
     if (r) return r;
@@ -178,7 +216,7 @@
         if (localPending.has(id)) continue;  // local unsynced edit wins
         const cur = S.ratings[id];
         if (!cur || cur.r !== sr.r) n++;
-        S.ratings[id] = { r: sr.r, d: sr.d || '', n: sr.n || '', t: sr.t || '', g: sr.g || '', gd: sr.gd || '', p: sr.p || '', s: 1 };
+        S.ratings[id] = { r: sr.r, d: sr.d || '', n: sr.n || '', t: sr.t || '', g: sr.g || '', gd: sr.gd || '', p: sr.p || '', su: sr.su || '', sn: sr.sn || '', gi: sr.gi || [], ph: sr.ph || '', lc: sr.lc || null, s: 1 };
       }
     }
     if (Array.isArray(server.skipped)) {
@@ -445,7 +483,7 @@
     el.innerHTML = '<div class="record">' +
       '<div class="now-label"><span class="eyebrow">Your next record</span><span class="eyebrow mono">' + poolSize + ' match' + (poolSize === 1 ? '' : 'es') + '</span></div>' +
       recordTop(a, false) + traitsHtml(a) +
-      '<a class="btn" href="' + spotify(a) + '" target="_blank" rel="noopener">Find it on Spotify ↗</a>' +
+      '<a class="btn" href="' + spotify(a) + '" target="_blank" rel="noopener">Find it on Spotify ↗</a>' + buyHtml(a) +
       '<div class="row"><button class="btn primary" id="startBtn">I’m listening to this</button><button class="btn" id="againBtn">Pick another</button></div>' +
       '<button class="linkbtn" id="backAsk" style="justify-self:start">Change answers</button></div>';
     $('startBtn').onclick = () => startListening(a.id, true);
@@ -466,7 +504,7 @@
   function ensureDraft(a) {
     if (!draft || draft.id !== a.id) {
       const r = ratingOf(a) || {};
-      draft = (S.draft && S.draft.id === a.id) ? Object.assign({}, S.draft) : { id: a.id, t: r.t || '', n: r.n || '', g: r.g || '', gd: r.gd || '', p: r.p || '' };
+      draft = (S.draft && S.draft.id === a.id) ? Object.assign({}, S.draft) : { id: a.id, t: r.t || '', n: r.n || '', g: r.g || '', gd: r.gd || '', p: r.p || '', su: r.su || '', sn: r.sn || '', gi: (r.gi || []).slice(), ph: r.ph || '', lc: r.lc || null };
     }
     return draft;
   }
@@ -487,78 +525,215 @@
   // ---------- how and where you listened (optional, hosted only) ----------
   const GEAR = ['AirPods', 'Bluetooth headphones', 'Wired headphones', 'In-ears', 'Loudspeaker setup', 'Bluetooth speaker', 'Soundbar or TV', 'Car stereo', 'Phone or laptop speaker', 'Other'];
   const PLACES = ['Home', 'Listening room', 'Theater', 'Car', 'Work', 'Travelling'];
-  function listenText(r) {
-    return [[r.g, r.gd].filter(Boolean).join(' – '), r.p].filter(Boolean).join(' · ');
+  // "on Desk: Sennheiser HD 600 ↗, Schiit Magni ↗ · Home", with the gear linked to Amazon
+  function listenHtml(r) {
+    const gear = gearOf(r), parts = [];
+    if (r.sn || gear.length) parts.push((r.sn ? 'on <b>' + esc(r.sn) + '</b>' + (gear.length ? ': ' : '') : '') + gearLinks(gear));
+    else if (r.g || r.gd) parts.push(esc([r.g, r.gd].filter(Boolean).join(' – ')));
+    if (r.p) parts.push(esc(r.p));
+    const near = r.pl || (r.lc && r.lc.label);
+    if (near) parts.push('near ' + esc(near));
+    return parts.join(' · ');
   }
   // Suggest what you've typed before, so a setup only has to be described once
   function usedBefore(key) { return Object.values(S.ratings).map(r => r && r[key]).filter(Boolean); }
   function listenFieldsHtml(v) {
     if (!_onHostedWeb) return '';
     const opts = list => Array.from(new Set(list)).map(x => '<option value="' + esc(x) + '"></option>').join('');
-    return '<fieldset class="listen"><legend>How did you listen? <span class="muted">Optional</span></legend>' +
-      '<div class="field"><label for="lGear">Headphones or speakers</label><select id="lGear"><option value="">Not set</option>' +
-        GEAR.map(g => '<option' + (v.g === g ? ' selected' : '') + '>' + esc(g) + '</option>').join('') + '</select></div>' +
-      '<div class="field"><label for="lDetail">Setup details</label><input id="lDetail" type="text" maxlength="200" autocomplete="off" list="lDetails" placeholder="Turntable, amp, speakers, phone…" value="' + esc(v.gd || '') + '"><datalist id="lDetails">' + opts(usedBefore('gd')) + '</datalist></div>' +
+    const mode = v.su ? v.su : (v.lm === 'other' || v.g || v.gd || !SETUPS.length) ? '_other' : '';
+    const current = SETUPS.find(s => s.id === v.su);
+    const setupField = SETUPS.length
+      ? '<div class="field"><label for="lSetup">Your setup</label><select id="lSetup"><option value="">Not set</option>' +
+          SETUPS.map(s => '<option value="' + esc(s.id) + '"' + (mode === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') +
+          (v.su && !current ? '<option value="' + esc(v.su) + '" selected>' + esc(v.sn || 'Old setup') + '</option>' : '') +
+          '<option value="_other"' + (mode === '_other' ? ' selected' : '') + '>Something else</option></select>' +
+          (v.su ? '<span class="note">' + (gearOf(v).map(g => esc(g.name)).join(', ') || 'No gear in this setup yet') + '</span>' : '') + '</div>'
+      : '';
+    const other = mode === '_other'
+      ? '<div class="field"><label for="lGear">Headphones or speakers</label><select id="lGear"><option value="">Not set</option>' +
+          GEAR.map(g => '<option' + (v.g === g ? ' selected' : '') + '>' + esc(g) + '</option>').join('') + '</select></div>' +
+        '<div class="field"><label for="lDetail">Setup details</label><input id="lDetail" type="text" maxlength="200" autocomplete="off" list="lDetails" placeholder="Turntable, amp, speakers, phone…" value="' + esc(v.gd || '') + '"><datalist id="lDetails">' + opts(usedBefore('gd')) + '</datalist></div>'
+      : '';
+    return '<fieldset class="listen" id="listenBox"><legend>How did you listen? <span class="muted">Optional</span></legend>' + setupField + other +
       '<div class="field"><label for="lPlace">Where were you?</label><input id="lPlace" type="text" maxlength="100" autocomplete="off" list="lPlaces" placeholder="Home, listening room…" value="' + esc(v.p || '') + '"><datalist id="lPlaces">' + opts(usedBefore('p').concat(PLACES)) + '</datalist></div>' +
+      '<p class="note" style="grid-column:1/-1;margin:0">' + (SETUPS.length ? 'Change your setups' : 'Save your headphones, speakers and amps as setups') + ' in <button type="button" class="linkbtn" data-gosetups="1">Settings</button>.</p>' +
       '</fieldset>';
   }
-  function wireListen(onChange) {
-    if (!$('lGear')) return;
-    $('lGear').onchange = e => onChange('g', e.target.value);
-    $('lDetail').oninput = e => onChange('gd', e.target.value);
-    $('lPlace').oninput = e => onChange('p', e.target.value);
+  // getV gives the current values; onChange gets the fields that changed
+  function wireListen(getV, onChange) {
+    if (!$('listenBox')) return;
+    const box = $('listenBox');
+    if ($('lSetup')) $('lSetup').onchange = e => {
+      const id = e.target.value, st = SETUPS.find(x => x.id === id);
+      if (st) onChange({ su: st.id, sn: st.name, gi: st.items.slice(), g: '', gd: '', lm: '' });
+      else if (id === '_other') onChange({ su: '', sn: '', gi: [], lm: 'other' });
+      else onChange({ su: '', sn: '', gi: [], g: '', gd: '', lm: '' });
+      if (!box.isConnected) return;
+      box.outerHTML = listenFieldsHtml(getV());
+      wireListen(getV, onChange);
+    };
+    if ($('lGear')) $('lGear').onchange = e => onChange({ g: e.target.value });
+    if ($('lDetail')) $('lDetail').oninput = e => onChange({ gd: e.target.value });
+    $('lPlace').oninput = e => onChange({ p: e.target.value });
+  }
+
+  // ---------- a photo and a tagged spot to remember the listen by (hosted only) ----------
+  const photoUrl = id => '/photos/' + encodeURIComponent(id) + '.jpg';
+  function memoryFieldsHtml(v) {
+    if (!_onHostedWeb) return '';
+    return '<fieldset class="listen memory" id="memoryBox"><legend>Keep a memory <span class="muted">Optional</span></legend>' +
+      '<div class="field"><label>Photo</label>' +
+        (v.ph ? '<div class="memo-edit"><img src="' + photoUrl(v.ph) + '" alt="Your photo for this listen"><button type="button" class="linkbtn" id="mPhotoDel">Remove photo</button></div>' : '') +
+        '<label class="btn small filebtn">' + (v.ph ? 'Replace photo' : 'Add a photo') + '<input id="mPhoto" type="file" accept="image/*" hidden></label>' +
+        '<span class="note" id="mPhotoNote">Your setup, the place, or anything that will bring this album back.</span></div>' +
+      '<div class="field"><label>Where you listened</label>' +
+        (v.lc ? '<div class="memo-edit"><span>Near <b>' + esc(v.lc.label || 'a tagged spot') + '</b></span><button type="button" class="linkbtn" id="mLocDel">Remove</button></div>'
+              : '<button type="button" class="btn small" id="mLoc">Tag where I am</button>') +
+        '<span class="note" id="mLocNote">Others only see the town name. The exact spot is kept for your own map.</span></div>' +
+      '</fieldset>';
+  }
+  // Shrink to at most 1600 px and re-encode as JPEG, which also drops GPS and camera data
+  function shrinkPhoto(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        let q = 0.82, data = c.toDataURL('image/jpeg', q);
+        while (data.length > 1.8e6 && q > 0.4) { q -= 0.12; data = c.toDataURL('image/jpeg', q); }
+        res(data);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('That file isn’t a photo this browser can open.')); };
+      img.src = url;
+    });
+  }
+  async function placeName(lat, lng) {
+    try {
+      const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat=' + lat + '&lon=' + lng, { headers: { Accept: 'application/json' } });
+      const d = await r.json(), ad = d.address || {};
+      return [ad.city || ad.town || ad.village || ad.suburb || ad.county || ad.state, ad.country].filter(Boolean).join(', ');
+    } catch (e) { return ''; }
+  }
+  function wireMemory(getV, onChange) {
+    const box = $('memoryBox'); if (!box) return;
+    const redraw = () => { const b = $('memoryBox'); if (!b) return; b.outerHTML = memoryFieldsHtml(getV()); wireMemory(getV, onChange); };
+    $('mPhoto').onchange = async e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      const note = $('mPhotoNote'); note.textContent = 'Uploading…';
+      try {
+        const data = await shrinkPhoto(f);
+        const r = await apiFetch('/api/photos', { method: 'POST', body: JSON.stringify({ data }) });
+        const d = r ? await r.json().catch(() => ({})) : {};
+        if (!r || !r.ok) throw new Error(d.error || 'The upload didn’t work.');
+        onChange({ ph: d.id }); redraw();
+      } catch (err) { note.textContent = err.message.startsWith('You seem') ? err.message : (err.message || 'The upload didn’t work.') + ' Try again.'; }
+    };
+    if ($('mPhotoDel')) $('mPhotoDel').onclick = () => { onChange({ ph: '' }); redraw(); };
+    if ($('mLocDel')) $('mLocDel').onclick = () => { onChange({ lc: null }); redraw(); };
+    if ($('mLoc')) $('mLoc').onclick = () => {
+      const note = $('mLocNote');
+      if (!navigator.geolocation) { note.textContent = 'This browser can’t share its location.'; return; }
+      note.textContent = 'Finding where you are…';
+      navigator.geolocation.getCurrentPosition(async pos => {
+        // About 100 m precision is plenty for a map of where you listen
+        const lat = Math.round(pos.coords.latitude * 1000) / 1000, lng = Math.round(pos.coords.longitude * 1000) / 1000;
+        const label = await placeName(lat, lng);
+        onChange({ lc: { lat, lng, label } }); redraw();
+      }, err => { note.textContent = err.code === 1 ? 'Location access is blocked. Allow it for this site in your browser settings, then try again.' : 'Couldn’t find your location. Try again.'; },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 });
+    };
+  }
+  function photoThumb(x) {
+    return x.ph ? '<a class="memo" href="' + photoUrl(x.ph) + '" target="_blank" rel="noopener" aria-label="Open the photo from this listen"><img src="' + photoUrl(x.ph) + '" alt="" loading="lazy"></a>' : '';
+  }
+
+  // Editing a rating you've already saved (not tied to what's spinning)
+  let editing = null, editDraft = null, editChosen = null;
+  function startEdit(id) {
+    const r = S.ratings[id]; if (!r) return;
+    editing = id; editChosen = r.r;
+    editDraft = { id, d: r.d || today(), t: r.t || '', n: r.n || '', g: r.g || '', gd: r.gd || '', p: r.p || '', su: r.su || '', sn: r.sn || '', gi: (r.gi || []).slice(), ph: r.ph || '', lc: r.lc || null };
+    justSaved = null; $('pick').hidden = true;
+    show('spin'); renderNow();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function renderNow() {
     const el = $('now');
-    if (!S.now && justSaved) { renderSaved(el); return; }
+    if (editing && S.ratings[editing]) { renderRateForm(el, byId.get(editing), true); return; }
+    editing = null;
+    if (justSaved && (justSaved.edited || !S.now)) { renderSaved(el); return; }
     if (!S.now) { el.hidden = true; el.innerHTML = ''; $('ask').hidden = false; return; }
-    const a = byId.get(S.now);
+    renderRateForm(el, byId.get(S.now), false);
+  }
+
+  function renderRateForm(el, a, isEdit) {
     $('ask').hidden = true; el.hidden = false;
     const existing = ratingOf(a);
-    if (chosen == null && existing) chosen = existing.r;
+    if (!isEdit && chosen == null && existing) chosen = existing.r;
+    const sel = () => isEdit ? editChosen : chosen;
+    const D = isEdit ? editDraft : ensureDraft(a);
+    const keep = isEdit ? () => {} : saveDraft;
     const steps = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+    const saveLabel = () => isEdit ? 'Save changes' : 'Save ' + (sel() == null ? 'rating' : fmtR(sel()) + ' / 5');
     el.innerHTML = '<div class="record">' +
-      '<div class="now-label"><span class="pill">Now spinning</span><span class="eyebrow mono">since ' + esc(S.nowSince || today()) + '</span></div>' +
-      recordTop(a, true) + traitsHtml(a) +
-      '<a class="btn" href="' + spotify(a) + '" target="_blank" rel="noopener">Open in Spotify ↗</a>' +
-      '<div class="rate"><h4>Finished? Rate it</h4>' +
-      '<div class="scale" role="group" aria-label="Rating from 1 to 5">' + steps.map(s => '<button type="button" class="' + (s % 1 ? 'half' : '') + '" data-r="' + s + '" aria-pressed="' + (chosen === s) + '" aria-label="' + s + ' out of 5">' + fmtR(s) + '</button>').join('') + '</div>' +
+      (isEdit ? '<div class="now-label"><span class="pill edit">Editing your rating</span></div>'
+              : '<div class="now-label"><span class="pill">Now spinning</span><span class="eyebrow mono">since ' + esc(S.nowSince || today()) + '</span></div>') +
+      recordTop(a, !isEdit) + (isEdit ? '' : traitsHtml(a)) +
+      (isEdit ? '' : '<a class="btn" href="' + spotify(a) + '" target="_blank" rel="noopener">Open in Spotify ↗</a>' + buyHtml(a)) +
+      '<div class="rate"><h4>' + (isEdit ? 'Your rating' : 'Finished? Rate it') + '</h4>' +
+      '<div class="scale" role="group" aria-label="Rating from 1 to 5">' + steps.map(s => '<button type="button" class="' + (s % 1 ? 'half' : '') + '" data-r="' + s + '" aria-pressed="' + (sel() === s) + '" aria-label="' + s + ' out of 5">' + fmtR(s) + '</button>').join('') + '</div>' +
       '<div class="scale-ends"><span>not for me</span><span>all-timer</span></div>' +
       '<div class="notes-in">' +
+        (isEdit ? '<div class="field"><label for="eDate">Date listened</label><input id="eDate" type="date" max="' + today() + '" value="' + esc(D.d) + '"></div>' : '') +
         '<div class="field"><label for="nTracks">Standout tracks</label><input id="nTracks" type="text" autocomplete="off" placeholder="Songs that grabbed you"></div>' +
         '<div class="field"><label for="nNotes">What did you like or dislike?</label><textarea id="nNotes" rows="4" placeholder="The sound, the songs, the moments that stuck with you…"></textarea>' +
         (native && native.dictate ? '<button class="btn" type="button" id="dictateBtn">Dictate a voice note</button>' : '<span class="note">To dictate, tap the microphone on your phone’s keyboard (on a Mac, press the dictation key).</span>') +
-        '</div>' + listenFieldsHtml(ensureDraft(a)) + '</div>' +
-      '<button class="btn primary big" id="saveRating"' + (chosen == null ? ' disabled' : '') + '>Save ' + (chosen == null ? 'rating' : fmtR(chosen) + ' / 5') + '</button>' +
-      '<div class="row"><button class="btn" id="skipBtn">Didn’t finish – skip it</button><button class="btn" id="dropBtn">Put it back</button></div>' +
+        '</div>' + listenFieldsHtml(D) + memoryFieldsHtml(D) + '</div>' +
+      '<button class="btn primary big" id="saveRating"' + (sel() == null ? ' disabled' : '') + '>' + saveLabel() + '</button>' +
+      (isEdit ? '<div class="row"><button class="btn" id="cancelEdit">Cancel</button></div>'
+              : '<div class="row"><button class="btn" id="skipBtn">Didn’t finish – skip it</button><button class="btn" id="dropBtn">Put it back</button></div>') +
       '</div></div>';
-    const d = ensureDraft(a);
-    $('nTracks').value = d.t; $('nNotes').value = d.n;
-    $('nTracks').oninput = e => { draft.t = e.target.value; saveDraft(); };
-    $('nNotes').oninput = e => { draft.n = e.target.value; saveDraft(); };
-    wireListen((k, val) => { draft[k] = val; saveDraft(); });
+    $('nTracks').value = D.t; $('nNotes').value = D.n;
+    $('nTracks').oninput = e => { D.t = e.target.value; keep(); };
+    $('nNotes').oninput = e => { D.n = e.target.value; keep(); };
+    if ($('eDate')) $('eDate').onchange = e => { D.d = e.target.value || D.d; };
+    wireListen(() => D, patch => { Object.assign(D, patch); keep(); });
+    wireMemory(() => D, patch => { Object.assign(D, patch); keep(); });
     const db = $('dictateBtn'); if (db) db.onclick = () => native.dictate();
     el.querySelector('.scale').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
-      chosen = Number(b.dataset.r);
-      el.querySelectorAll('.scale button').forEach(x => x.setAttribute('aria-pressed', String(Number(x.dataset.r) === chosen)));
-      const sv = $('saveRating'); sv.disabled = false; sv.textContent = 'Save ' + fmtR(chosen) + ' / 5';
+      const v = Number(b.dataset.r);
+      if (isEdit) editChosen = v; else chosen = v;
+      el.querySelectorAll('.scale button').forEach(x => x.setAttribute('aria-pressed', String(Number(x.dataset.r) === v)));
+      const sv = $('saveRating'); sv.disabled = false; sv.textContent = saveLabel();
     };
-    $('saveRating').onclick = () => saveRating(a.id, chosen);
+    $('saveRating').onclick = () => saveRating(a.id, sel(), isEdit);
+    if (isEdit) {
+      $('cancelEdit').onclick = () => { editing = null; editDraft = null; renderNow(); show('log'); };
+      return;
+    }
     $('skipBtn').onclick = () => { S.skipped.push(a.id); S.now = null; chosen = null; persist(); renderNow(); renderHeader(); flash('Skipped ' + a.title + '. It won’t be suggested again.'); };
     $('dropBtn').onclick = () => { S.now = null; chosen = null; persist(); renderNow(); };
   }
 
-  async function saveRating(id, r) {
+  async function saveRating(id, r, isEdit) {
     if (r == null) return;
     try {
-      const d = draft && draft.id === id ? draft : { t: '', n: '' };
-      S.ratings[id] = { r, d: today(), s: 0, t: (d.t || '').trim(), n: (d.n || '').trim(), g: d.g || '', gd: (d.gd || '').trim(), p: (d.p || '').trim() };
-      draft = null; S.draft = null;
-      S.now = null; chosen = null; persist();
-      justSaved = { id, sync: configured() ? (inArtifact ? 'link' : 'sending') : 'none', msg: '' };
-      const old = $('flash'); if (old) old.remove();
+      const d = isEdit ? editDraft : (draft && draft.id === id ? draft : { t: '', n: '' });
+      const old = S.ratings[id] || {};
+      S.ratings[id] = Object.assign({}, isEdit ? old : {}, {
+        r, d: isEdit ? (d.d || old.d || today()) : today(), s: 0,
+        t: (d.t || '').trim(), n: (d.n || '').trim(), g: d.g || '', gd: (d.gd || '').trim(), p: (d.p || '').trim(),
+        su: d.su || '', sn: d.sn || '', gi: d.gi || [], ph: d.ph || '', lc: d.lc || null,
+      });
+      if (isEdit) { editing = null; editDraft = null; editChosen = null; }
+      else { draft = null; S.draft = null; S.now = null; chosen = null; }
+      persist();
+      justSaved = { id, sync: configured() ? (inArtifact ? 'link' : 'sending') : 'none', msg: '', edited: !!isEdit };
+      const oldFlash = $('flash'); if (oldFlash) oldFlash.remove();
       renderNow(); renderHeader(); renderLog(); renderRecent();
       $('now').scrollIntoView({ behavior: 'smooth', block: 'start' });
       if (justSaved.sync === 'sending') {
@@ -581,8 +756,8 @@
       : '<div class="status warn">Saved on this device, but it hasn’t reached the server yet: ' + esc(justSaved.msg) + ' It will be sent automatically when you’re back online.</div>';
   }
   // Setup or place added after the rating was saved
-  function editSaved(id, key, val) {
-    S.ratings[id] = Object.assign({}, S.ratings[id], { [key]: val, s: 0 });
+  function editSaved(id, patch) {
+    S.ratings[id] = Object.assign({}, S.ratings[id], patch, { s: 0 });
     lsSet(S);
     const status = sync => {
       if (!justSaved || justSaved.id !== id) return;
@@ -595,6 +770,14 @@
       catch (e) { if (justSaved) justSaved.msg = e.message; status('failed'); }
       renderHeader(); renderLog();
     }, 600);
+  }
+
+  // The record comes out of its sleeve and goes on the turntable. Plays once per save.
+  function deckHtml(a, still) {
+    return '<div class="deck' + (still ? ' still' : '') + '" style="--hue:' + (HUES[a.genre] || 'var(--label)') + '" aria-hidden="true">' +
+      '<div class="plinth"><div class="platter"></div><div class="arm"><i></i></div></div>' +
+      '<div class="vinyl"><span class="vlabel"></span></div>' +
+      '<div class="sleeve"><span class="sleeve-text">' + esc(a.title) + '</span>' + coverHtml(a, 'big') + '</div></div>';
   }
 
   function renderSaved(el) {
@@ -611,15 +794,23 @@
     else if (justSaved.sync === 'sending') sync = '<div class="status">Writing to your sheet…</div>';
     else if (justSaved.sync === 'done') sync = '<div class="status ok">Written to your sheet.</div>';
     else sync = '<div class="status warn">Saved in the app, but the sheet didn’t accept it: ' + esc(justSaved.msg) + ' It will retry on the next sync.</div>';
+    const still = !!justSaved.animated || !!justSaved.edited;
+    justSaved.animated = true;
     el.innerHTML = '<div class="record">' +
-      '<div class="now-label"><span class="pill saved">Rating saved</span><span class="eyebrow mono">' + esc(r.d) + '</span></div>' +
-      recordTop(a, false) +
+      '<div class="now-label"><span class="pill saved">' + (justSaved.edited ? 'Changes saved' : 'Played and rated') + '</span><span class="eyebrow mono">' + esc(r.d) + '</span></div>' +
+      deckHtml(a, still) +
+      '<div class="record-meta"><h3>' + esc(a.title) + '</h3><div class="artist">' + esc(a.artist) + ' · ' + a.year + '</div></div>' +
       '<div class="saved-score"><span class="mono">' + fmtR(r.r) + '</span><span class="muted">/ 5</span></div>' +
       (notesText(r) ? '<p class="notes-out">' + esc(notesText(r)) + '</p>' : '') +
-      listenFieldsHtml(r) + sync +
-      '<button class="btn big" id="nextBtn">Pick my next album</button></div>';
-    $('nextBtn').onclick = () => { justSaved = null; renderNow(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
-    const savedId = a.id; wireListen((k, val) => editSaved(savedId, k, val));
+      (r.ph ? '<img class="memo-big" src="' + photoUrl(r.ph) + '" alt="Your photo from this listen">' : '') +
+      listenFieldsHtml(r) + memoryFieldsHtml(r) + sync + buyHtml(a) +
+      '<div class="row"><button class="btn big" id="nextBtn">' + (justSaved.edited ? 'Done' : 'Pick my next album') + '</button>' +
+      (_onHostedWeb ? '<button class="btn" id="editAgain">Edit</button>' : '') + '</div></div>';
+    const wasEdit = justSaved.edited;
+    $('nextBtn').onclick = () => { justSaved = null; renderNow(); if (wasEdit && !S.now) show('log'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    if ($('editAgain')) $('editAgain').onclick = () => startEdit(a.id);
+    const savedId = a.id; wireListen(() => S.ratings[savedId], patch => editSaved(savedId, patch));
+    wireMemory(() => S.ratings[savedId], patch => { editSaved(savedId, patch); if ('ph' in patch) renderSaved(el); });
     const gs = $('goSettings'); if (gs) gs.onclick = () => show('settings');
   }
 
@@ -656,15 +847,17 @@
     logDecade = logDecade === d ? null : d;
     renderLog();
   });
-  function listenLine(x) { const l = listenText(x); return l ? '<em class="muted">Listened: ' + esc(l) + '</em>' : ''; }
+  function listenLine(x) { const l = listenHtml(x); return l ? '<em class="listened">Listened ' + l + '</em>' : ''; }
   function itemHtml(a, note) {
     const r = ratingOf(a);
     const acts = [];
     if (!r) acts.push('<button class="linkbtn" data-listen="' + a.id + '">' + (note ? 'Rate or listen now' : 'Listen to this') + '</button>');
+    else if (_onHostedWeb && S.ratings[a.id]) acts.push('<button class="linkbtn" data-edit="' + a.id + '">Edit</button>', '<button class="linkbtn" data-listen="' + a.id + '">Listen again</button>');
     else acts.push('<button class="linkbtn" data-listen="' + a.id + '">Re-rate</button>');
     acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>');
+    if (r) acts.push(buyHtml(a, true));
     if (r && !r.s && configured() && inArtifact) acts.push('<a href="' + esc(rateUrl(a, r, true)) + '" target="_blank" rel="noopener" data-sync="' + a.id + '">Write to sheet ↗</a>');
-    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + (r ? listenLine(r) : '') + othersHtml(a) + '</div>' +
+    return '<div class="item">' + coverHtml(a, r ? 'thumb played' : 'thumb') + '<div class="t"><b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + (a.edition === 1 ? ' · new in 2026' : a.edition === -1 ? ' · dropped in 2026' : '') + (note ? ' · ' + esc(note) : '') + '</span>' + (r && notesText(r) ? '<em>' + esc(notesText(r).slice(0, 220)) + (notesText(r).length > 220 ? '…' : '') + '</em>' : '') + (r ? listenLine(r) + photoThumb(r) : '') + othersHtml(a) + '</div>' +
       '<div class="r">' + (r ? fmtR(r.r) + '<span class="muted">/5</span>' + (r.s ? '' : '<div class="eyebrow" style="color:var(--warn)">' + (_onHostedWeb ? 'not saved yet' : 'not in sheet') + '</div>') : '<span class="muted">—</span>') + '</div>' +
       '<div class="acts">' + acts.join('') + '</div></div>';
   }
@@ -691,6 +884,7 @@
     }
   }
   $('list').addEventListener('click', e => {
+    const ed = e.target.closest('[data-edit]'); if (ed) { startEdit(Number(ed.dataset.edit)); return; }
     const b = e.target.closest('[data-listen]'); if (!b) return;
     chosen = null; startListening(Number(b.dataset.listen)); show('spin');
   });
@@ -897,11 +1091,12 @@
       acts.push(mine ? '<span class="muted">You: ' + fmtR(mine.r) + '/5</span>'
                      : '<button class="linkbtn" data-listen="' + a.id + '">Listen to this</button>');
     }
-    acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>');
-    return '<div class="item">' + coverHtml(a, 'thumb') + '<div class="t">' +
+    if ((opts.owner || x.user) === me() && S.ratings[a.id]) acts.push('<button class="linkbtn" data-edit="' + a.id + '">Edit</button>');
+    acts.push('<a href="' + spotify(a) + '" target="_blank" rel="noopener">Spotify ↗</a>', buyHtml(a, true));
+    return '<div class="item">' + coverHtml(a, 'thumb played') + '<div class="t">' +
       (showUser ? '<span class="who">' + userLink(x.user) + ' rated</span>' : '') +
       '<b>' + esc(a.title) + '</b><span>' + esc(a.artist) + ' · ' + a.year + ' · ' + esc(a.genre) + ' · ' + esc(ago(x)) + '</span>' +
-      starsHtml(x.r) + notesBlock(x, opts.shared) + '</div>' +
+      starsHtml(x.r) + notesBlock(x, opts.shared) + photoThumb(x) + '</div>' +
       '<div class="r">' + fmtR(x.r) + '<span class="muted">/5</span></div>' +
       '<div class="acts">' + acts.join('') + '</div></div>';
   }
@@ -1004,6 +1199,7 @@
 
   $('view-feed').addEventListener('click', e => {
     const h = e.target.closest('[data-heart]'); if (h) { toggleHeart(h); return; }
+    const ed = e.target.closest('[data-edit]'); if (ed) { startEdit(Number(ed.dataset.edit)); return; }
     const u = e.target.closest('[data-user]'); if (u) { renderProfile(u.dataset.user); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-back]')) { renderFeed(); return; }
     const ps = e.target.closest('[data-psort]'); if (ps) { profSort = ps.dataset.psort; drawProfile(); return; }
@@ -1043,7 +1239,110 @@
     const u = e.target.closest('.others [data-user]'); if (!u) return;
     e.preventDefault(); show('feed'); renderProfile(u.dataset.user); window.scrollTo(0, 0);
   });
+  // "Settings" link under the listening fields
+  document.addEventListener('click', e => {
+    if (!e.target.closest('[data-gosetups]')) return;
+    show('settings'); const b = $('setupsBox'); if (b) b.scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // ---------- Settings: my listening setups ----------
+  let addingTo = null;   // setup id the "add gear" form is open for
+  const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  async function saveSetups(msg) {
+    const r = await apiFetch('/api/setups', { method: 'PUT', body: JSON.stringify({ setups: SETUPS }) }).catch(() => null);
+    if (!r || !r.ok) { setupMsg('Couldn’t save your setups. Check your connection and try again.', 'warn'); return false; }
+    const d = await r.json(); SETUPS = d.setups; d.gear.forEach(g => GEARMAP.set(g.id, g));
+    if (msg) setupMsg(msg, 'ok');
+    return true;
+  }
+  function setupMsg(msg, kind) { const el = $('setupMsg'); if (el) el.innerHTML = msg ? '<div class="status ' + (kind || '') + '">' + esc(msg) + '</div>' : ''; }
+  function renderSetups() {
+    const box = $('setupsBox'); if (!box) return;
+    box.innerHTML = '<h2 style="font-size:22px">Your listening setups</h2>' +
+      '<p class="muted" style="margin:0">Save the headphones, speakers, amps and turntables you listen on. When you rate an album, pick the setup you used. Others in the Feed can see it and tap through to the gear on Amazon.</p>' +
+      SETUPS.map(st => '<div class="setup" data-setup="' + esc(st.id) + '">' +
+        '<div class="setup-head"><input class="setup-name" value="' + esc(st.name) + '" maxlength="40" aria-label="Setup name"><button type="button" class="linkbtn" data-delsetup="' + esc(st.id) + '">Delete setup</button></div>' +
+        (st.items.length ? '<ul class="gear-list">' + st.items.map(id => {
+          const g = GEARMAP.get(id); if (!g) return '';
+          return '<li><span><span class="eyebrow">' + esc(KINDS[g.kind] || g.kind) + '</span> ' + amzA(amzGear(g), esc(g.name) + ' ↗') + (g.asin ? '' : ' <span class="muted" title="No Amazon product linked yet, so this opens a search">(search)</span>') + '</span>' +
+            '<button type="button" class="linkbtn" data-rmgear="' + id + '" aria-label="Remove ' + esc(g.name) + '">Remove</button></li>';
+        }).join('') + '</ul>' : '<p class="muted" style="margin:0">Nothing in this setup yet.</p>') +
+        (addingTo === st.id ? addGearFormHtml() : '<button type="button" class="btn small" data-addgear="' + esc(st.id) + '">Add gear</button>') +
+      '</div>').join('') +
+      '<button type="button" class="btn" id="newSetup">New setup</button><div id="setupMsg"></div>';
+    if (addingTo) wireAddGear();
+  }
+  function addGearFormHtml() {
+    return '<div class="addgear">' +
+      '<div class="field"><label for="gKind">What is it?</label><select id="gKind">' + Object.entries(KINDS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label for="gName">Product name</label><input id="gName" type="text" maxlength="80" autocomplete="off" placeholder="Start typing, e.g. Sennheiser HD 600"><div id="gSuggest" class="suggest"></div></div>' +
+      '<div class="field"><label for="gLink">Amazon link <span class="muted">(optional)</span></label><input id="gLink" type="url" autocomplete="off" placeholder="https://www.amazon.' + MARKET + '/dp/…">' +
+        '<span class="note">Paste the product page link so others land on the exact product. Without one, the name opens an Amazon search.</span></div>' +
+      '<div class="row"><button type="button" class="btn primary" id="gAdd">Add to setup</button><button type="button" class="btn" id="gCancel">Cancel</button></div></div>';
+  }
+  function wireAddGear() {
+    let t = null;
+    const suggest = async () => {
+      const q = $('gName').value.trim();
+      if (q.length < 2) { $('gSuggest').innerHTML = ''; return; }
+      const r = await apiFetch('/api/gear?kind=' + encodeURIComponent($('gKind').value) + '&q=' + encodeURIComponent(q)).catch(() => null);
+      if (!r || !r.ok || !$('gSuggest')) return;
+      const list = await r.json();
+      $('gSuggest').innerHTML = list.map(g => '<button type="button" class="chip" data-pick="' + esc(g.name) + '">' + esc(g.name) + '</button>').join('');
+    };
+    $('gName').oninput = () => { clearTimeout(t); t = setTimeout(suggest, 200); };
+    $('gKind').onchange = suggest;
+    $('gSuggest').onclick = e => { const b = e.target.closest('[data-pick]'); if (b) { $('gName').value = b.dataset.pick; $('gSuggest').innerHTML = ''; } };
+    $('gCancel').onclick = () => { addingTo = null; renderSetups(); };
+    $('gAdd').onclick = async () => {
+      const st = SETUPS.find(x => x.id === addingTo); if (!st) return;
+      const body = { kind: $('gKind').value, name: $('gName').value, link: $('gLink').value.trim() || undefined };
+      $('gAdd').disabled = true;
+      const r = await apiFetch('/api/gear', { method: 'POST', body: JSON.stringify(body) }).catch(() => null);
+      if (!r || !r.ok) { const d = r ? await r.json().catch(() => ({})) : {}; setupMsg(d.error || 'Couldn’t add that. Try again.', 'warn'); if ($('gAdd')) $('gAdd').disabled = false; return; }
+      const g = await r.json(); GEARMAP.set(g.id, g);
+      if (!st.items.includes(g.id)) st.items.push(g.id);
+      addingTo = null;
+      if (await saveSetups()) { renderSetups(); setupMsg('Added ' + g.name + ' to ' + st.name + '.', 'ok'); }
+    };
+    $('gName').focus();
+  }
+  function wireSetups() {
+    const box = $('setupsBox'); if (!box) return;
+    box.addEventListener('click', async e => {
+      if (e.target.closest('#newSetup')) {
+        const st = { id: newId(), name: SETUPS.length ? 'Setup ' + (SETUPS.length + 1) : 'Home', items: [] };
+        SETUPS.push(st); addingTo = st.id;
+        if (await saveSetups()) { renderSetups(); }
+        return;
+      }
+      const ag = e.target.closest('[data-addgear]'); if (ag) { addingTo = ag.dataset.addgear; renderSetups(); return; }
+      const ds = e.target.closest('[data-delsetup]');
+      if (ds) {
+        const st = SETUPS.find(x => x.id === ds.dataset.delsetup);
+        if (!st || !confirm('Delete the setup “' + st.name + '”? Ratings already saved with it keep showing it.')) return;
+        SETUPS = SETUPS.filter(x => x !== st);
+        if (await saveSetups()) { renderSetups(); setupMsg('Deleted ' + st.name + '.', 'ok'); }
+        return;
+      }
+      const rm = e.target.closest('[data-rmgear]');
+      if (rm) {
+        const st = SETUPS.find(x => x.id === rm.closest('[data-setup]').dataset.setup);
+        st.items = st.items.filter(i => i !== Number(rm.dataset.rmgear));
+        if (await saveSetups()) renderSetups();
+      }
+    });
+    box.addEventListener('change', async e => {
+      const inp = e.target.closest('.setup-name'); if (!inp) return;
+      const st = SETUPS.find(x => x.id === inp.closest('[data-setup]').dataset.setup);
+      const name = inp.value.trim(); if (!name) { inp.value = st.name; return; }
+      st.name = name; await saveSetups('Renamed to ' + name + '.');
+    });
+  }
+
   if (_onHostedWeb) {
+    apiFetch('/api/config').then(r => r && r.ok ? r.json() : null).then(c => { if (c) { AMZ_TAGS = c.amazonTags || {}; render(); } }).catch(() => {});
+    loadSetups().then(() => { renderSetups(); if (S.now || editing) renderNow(); });
     $('tab-feed').hidden = false; loadOthers(); checkHearts();
     setInterval(checkHearts, 2 * 60 * 1000);
     document.addEventListener('visibilitychange', checkHearts);
@@ -1140,6 +1439,15 @@
         setStatus(on ? 'Your notes, setup and place are visible to other users.' : 'Your notes, setup and place are now private. Others see only your ratings.', 'ok');
       };
     }
+    // Listening setups, between the account panel and the sync note
+    const setupsBox = document.createElement('div');
+    setupsBox.id = 'setupsBox'; setupsBox.className = 'setups';
+    if (sForm) sForm.after(setupsBox);
+    wireSetups(); renderSetups();
+    // Amazon's required disclosure, at the foot of every page
+    const foot = document.createElement('footer'); foot.className = 'disclosure';
+    foot.innerHTML = 'Links to Amazon are affiliate links. As an Amazon Associate, Spin Next earns from qualifying purchases. <span lang="de">Als Amazon-Partner verdient Spin Next an qualifizierten Verkäufen.</span>';
+    document.querySelector('.app').appendChild(foot);
     const envNote = $('envNote');
     if (envNote) envNote.textContent = 'Your ratings are stored on your account and sync across any device you sign in from.';
     const syncBtn = $('syncNow');

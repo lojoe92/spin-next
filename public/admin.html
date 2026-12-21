@@ -55,6 +55,12 @@
     <h2>Manage access</h2>
 
     <div class="card">
+      <h3>Sign-up</h3>
+      <label style="display:flex;gap:10px;align-items:center;font-size:14px;cursor:pointer"><input type="checkbox" id="openSignup" style="width:18px;height:18px"> Anyone can create an account by entering their email on the sign-in page</label>
+      <p class="hint" style="margin-top:8px">When this is off, only people you invite can join. People who already have an account can always sign in with an email link.</p>
+    </div>
+
+    <div class="card">
       <h3>📧 Invite by email</h3>
       <p class="hint">Send a signup link to someone's inbox. They pick their username and password after clicking the email.</p>
       <div class="form-row">
@@ -256,6 +262,17 @@
     }
 
     loadUsers(); loadInvitations(); loadOpenLinks();
+    (async () => {
+      const box = document.getElementById('openSignup');
+      const r = await apiFetch('/api/admin/settings').catch(() => null);
+      if (r && r.ok) box.checked = (await r.json()).openSignup;
+      box.onchange = async () => {
+        const on = box.checked;
+        const res = await apiFetch('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ openSignup: on }) }).catch(() => null);
+        if (!res || !res.ok) { box.checked = !on; showToast('Couldn’t save that setting', true); return; }
+        showToast(on ? 'Open sign-up is on' : 'Only invited people can join now');
+      };
+    })();
   </script>
 </body>
 </html>

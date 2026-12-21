@@ -59,7 +59,7 @@
         const r = await fetch('/api/invitations/verify/' + encodeURIComponent(token));
         const data = await r.json();
         if (!r.ok) { subtitle.textContent = ''; showError(data.error || 'Invitation could not be verified.'); return; }
-        subtitle.textContent = `${esc(data.invited_by)} invited you to join.`;
+        subtitle.textContent = data.invited_by === 'self-signup' ? 'Choose a username and password to finish setting up your account.' : `${esc(data.invited_by)} invited you to join.`;
         info.innerHTML = `
           <div><strong>Email:</strong> ${esc(data.email)}</div>
           <div style="margin-top:6px"><strong>Role:</strong>

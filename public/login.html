@@ -21,6 +21,12 @@
     .error { background: #fce8e8; color: #c0392b; border: 1px solid #f0c0c0; border-radius: 6px; padding: 10px 14px; font-size: 13px; margin-bottom: 14px; display: none; text-align: left; }
     .footer-link { text-align: center; margin-top: 18px; font-size: 13px; }
     .footer-link a { color: #8c7b5e; text-decoration: none; border-bottom: 1px dotted #c8b89a; }
+    .or { display: flex; align-items: center; gap: 10px; color: #8c7b5e; font-size: 12px; margin: 22px 0 16px; text-transform: uppercase; letter-spacing: .08em; }
+    .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid #e4dccd; }
+    .hint { font-size: 13px; color: #8c7b5e; text-align: left; margin-bottom: 12px; line-height: 1.45; }
+    .ok { background: #e8f5ec; color: #23824f; border: 1px solid #bfe3cb; border-radius: 6px; padding: 10px 14px; font-size: 13px; text-align: left; display: none; margin-top: 10px; }
+    button.secondary { background: #fff; color: #2a221a; border: 1px solid #c8b89a; }
+    button.secondary:hover { background: #faf7f0; }
   </style>
 </head>
 <body>
@@ -41,9 +47,33 @@
       <button type="submit" id="btn">Sign In</button>
       <p class="footer-link"><a href="/forgot-password.html">Forgot password?</a></p>
     </form>
+    <div class="or">or</div>
+    <form id="linkForm">
+      <p class="hint">No password, or new here? Enter your email and we'll send you a link to sign in or create your account.</p>
+      <div class="field">
+        <label for="linkEmail">Email</label>
+        <input type="email" id="linkEmail" autocomplete="email" required>
+      </div>
+      <button type="submit" class="secondary" id="linkBtn">Email me a link</button>
+      <div class="error" id="linkError" style="margin-top:10px"></div>
+      <div class="ok" id="linkOk"></div>
+    </form>
   </div>
 
   <script>
+    document.getElementById('linkForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('linkBtn'), err = document.getElementById('linkError'), ok = document.getElementById('linkOk');
+      err.style.display = 'none'; ok.style.display = 'none';
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const res = await fetch('/api/email-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: document.getElementById('linkEmail').value }) });
+        const data = await res.json();
+        if (res.ok) { ok.textContent = data.message; ok.style.display = 'block'; }
+        else { err.textContent = data.error || 'Couldn’t send the link.'; err.style.display = 'block'; }
+      } catch { err.textContent = 'Network error. Check your connection.'; err.style.display = 'block'; }
+      btn.disabled = false; btn.textContent = 'Email me a link';
+    });
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('btn');

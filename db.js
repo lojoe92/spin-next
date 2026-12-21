@@ -77,6 +77,22 @@ function initSchema(db) {
       PRIMARY KEY (rater_id, album_id, user_id)
     );
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS photos (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS gear (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      name_key TEXT NOT NULL,
+      asin TEXT,
+      market TEXT,
+      added_by INTEGER,
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE (kind, name_key)
+    );
     CREATE TABLE IF NOT EXISTS password_resets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
@@ -93,8 +109,21 @@ function initSchema(db) {
     'ALTER TABLE users ADD COLUMN heart_emails INTEGER DEFAULT 1',
     'ALTER TABLE hearts ADD COLUMN seen INTEGER DEFAULT 0',
     'ALTER TABLE hearts ADD COLUMN emailed INTEGER DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN setups TEXT DEFAULT '[]'",
   ]) {
     try { db.run(col); } catch (_) { /* already there */ }
+  }
+
+  // Popular gear so the shared list is useful from the start
+  if (!queryOne(db, 'SELECT id FROM gear LIMIT 1')) {
+    const seedFile = path.join(__dirname, 'data', 'gear-seed.json');
+    if (fs.existsSync(seedFile)) {
+      const seed = JSON.parse(fs.readFileSync(seedFile, 'utf8'));
+      for (const [kind, names] of Object.entries(seed)) {
+        for (const name of names) db.run('INSERT OR IGNORE INTO gear (kind, name, name_key) VALUES (?, ?, ?)', [kind, name, gearKey(name)]);
+      }
+      persist(db);
+    }
   }
 
   // Default admin if no users exist
@@ -268,6 +297,51 @@ function setMeta(db, key, value) {
   persist(db);
 }
 
+// ── Listening gear (one shared list) and each person's setups ──────────────
+
+const GEAR_KINDS = ['headphones', 'speakers', 'amp', 'turntable', 'source', 'other'];
+function gearKey(name) { return String(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); }
+const gearRow = g => g && { id: g.id, kind: g.kind, name: g.name, asin: g.asin || '', market: g.market || '' };
+
+function searchGear(db, q, kind, limit) {
+  const key = gearKey(q || '');
+  const rows = queryAll(db, `SELECT * FROM gear WHERE name_key LIKE ? ${kind ? 'AND kind = ?' : ''} ORDER BY (name_key LIKE ?) DESC, name LIMIT ?`,
+    ['%' + key + '%'].concat(kind ? [kind] : [], [key + '%', limit || 12]));
+  return rows.map(gearRow);
+}
+function getGearByIds(db, ids) {
+  ids = (ids || []).map(Number).filter(Number.isInteger);
+  if (!ids.length) return new Map();
+  return new Map(queryAll(db, `SELECT * FROM gear WHERE id IN (${ids.map(() => '?').join(',')})`, ids).map(g => [g.id, gearRow(g)]));
+}
+// Adds an item, or returns the existing one with the same name. An Amazon link fills in a missing one.
+function addGear(db, { kind, name, asin, market, userId }) {
+  const key = gearKey(name);
+  let g = queryOne(db, 'SELECT * FROM gear WHERE kind = ? AND name_key = ?', [kind, key]);
+  if (!g) {
+    db.run('INSERT INTO gear (kind, name, name_key, asin, market, added_by) VALUES (?, ?, ?, ?, ?, ?)', [kind, name, key, asin || null, market || null, userId]);
+  } else if (asin && !g.asin) {
+    db.run('UPDATE gear SET asin = ?, market = ? WHERE id = ?', [asin, market || null, g.id]);
+  } else {
+    return gearRow(g);
+  }
+  persist(db);
+  return gearRow(queryOne(db, 'SELECT * FROM gear WHERE kind = ? AND name_key = ?', [kind, key]));
+}
+function getSetups(db, userId) {
+  const row = queryOne(db, 'SELECT setups FROM users WHERE id = ?', [userId]);
+  try { return JSON.parse((row && row.setups) || '[]'); } catch { return []; }
+}
+function setSetups(db, userId, setups) {
+  db.run('UPDATE users SET setups = ? WHERE id = ?', [JSON.stringify(setups), userId]);
+  persist(db);
+}
+
+function addPhoto(db, id, userId) {
+  db.run('INSERT INTO photos (id, user_id) VALUES (?, ?)', [id, userId]);
+  persist(db);
+}
+
 function setShareNotes(db, userId, on) {
   db.run('UPDATE users SET share_notes = ? WHERE id = ?', [on ? 1 : 0, userId]);
   persist(db);
@@ -367,6 +441,7 @@ module.exports = {
   getState, setState, mergeState, getAllUserStates, setShareNotes, setHeart, getHearts,
   countUnseenHearts, openHeartNotifications, getUnemailedHearts, markHeartsEmailed, setHeartEmails,
   getMeta, setMeta,
+  GEAR_KINDS, searchGear, addPhoto, getGearByIds, addGear, getSetups, setSetups,
   createInvitation, getInvitationByTokenHash, getPendingInvitationByEmail,
   getAllPendingInvitations, markInvitationAccepted, deleteInvitation,
   createOpenInvitation, getOpenInvitationByTokenHash, getActiveOpenInvitations,
